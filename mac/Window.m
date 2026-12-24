@@ -957,8 +957,12 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
     } else {
         hgb_Size pixels = _asset.plan.pixels;
         InfoRow(grid, @"Dimensions", [NSString stringWithFormat:@"%.0f × %.0f pixels", pixels.w, pixels.h]);
+        InfoRow(grid, @"Color model", _asset.colorModel);
+        InfoRow(grid, @"Color profile", _asset.colorProfile);
         InfoRow(grid, @"Preview", [NSString stringWithFormat:@"%zu × %zu pixels",
             CGImageGetWidth(_asset.image), CGImageGetHeight(_asset.image)]);
+        InfoRow(grid, @"Preview bitmap", [NSByteCountFormatter stringFromByteCount:_asset.rasterBytes
+            countStyle:NSByteCountFormatterCountStyleMemory]);
     }
     [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
     [grid setFrameSize:grid.fittingSize];

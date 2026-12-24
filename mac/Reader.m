@@ -80,6 +80,10 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NS
     if (_image) CGImageRelease(_image);
 }
 
+- (NSUInteger)rasterBytes {
+    return _image ? CGImageGetBytesPerRow(_image) * CGImageGetHeight(_image) : 0;
+}
+
 - (BOOL)needsResamplingForTarget:(HGBTarget)target exactFit:(BOOL)exactFit {
     if (!_image) return NO;
     uint64_t edge = hgb_decode(&_plan.pixels, 1, &target.viewport, target.density, target.zoom, false).edge;
@@ -177,6 +181,12 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NS
             return NO;
         }
         NSDictionary *props = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, NULL));
+        if (!thumb) {
+            NSString *model = props[(__bridge id)kCGImagePropertyColorModel];
+            NSString *profile = props[(__bridge id)kCGImagePropertyProfileName];
+            if ([model isKindOfClass:NSString.class] && model.length <= 64) _colorModel = model.copy;
+            if ([profile isKindOfClass:NSString.class] && profile.length <= 256) _colorProfile = profile.copy;
+        }
         hgb_Size raw = {[props[(__bridge id)kCGImagePropertyPixelWidth] doubleValue],
                         [props[(__bridge id)kCGImagePropertyPixelHeight] doubleValue]};
         uint32_t orientation = [props[(__bridge id)kCGImagePropertyOrientation] unsignedIntValue];
@@ -296,7 +306,7 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NS
                 }
             }
             if (asset.image && !operation.cancelled) {
-                NSUInteger cost = CGImageGetBytesPerRow(asset.image) * CGImageGetHeight(asset.image);
+                NSUInteger cost = asset.rasterBytes;
                 if (cost <= cache.totalCostLimit) [cache setObject:asset forKey:key cost:cost];
             }
             if (completion && !operation.cancelled) {

@@ -199,7 +199,9 @@ opened from the outline.
 
 **File → File Information…** shows the file size and kind. PDFs include the
 page count, permissions and any title or author in the metadata. For images,
-compare the original dimensions with the current in-memory preview.
+compare the original dimensions with the current preview and see the source
+color model and profile when available. **Preview bitmap** is the cost of
+the displayed raster, including row padding, not total process memory.
 
 Choose **Edit → Find…** to search selectable PDF text from the current page.
 Or select a continuous passage on one page and press **⌘E**. **⌘G** then
