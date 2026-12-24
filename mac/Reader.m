@@ -72,6 +72,11 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NS
     return files;
 }
 
+NSSize HGBPDFCropSize(PDFPage *page) {
+    NSSize size = [page boundsForBox:kPDFDisplayBoxCropBox].size;
+    return labs(page.rotation) % 180 == 90 ? NSMakeSize(size.height, size.width) : size;
+}
+
 @implementation HGBAsset {
     NSDate *_modified;
 }
@@ -121,8 +126,7 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NS
 }
 
 - (BOOL)renderPage:(PDFPage *)page target:(HGBTarget)target error:(NSError **)error {
-    NSSize size = [page boundsForBox:kPDFDisplayBoxCropBox].size;
-    if (labs(page.rotation) % 180 == 90) size = NSMakeSize(size.height, size.width);
+    NSSize size = HGBPDFCropSize(page);
     _plan.pixels = (hgb_Size){size.width * target.density, size.height * target.density};
     _plan.edge = _plan.limit = hgb_thumb_edge(&target.viewport, target.density);
     if (!page || !_plan.edge) {

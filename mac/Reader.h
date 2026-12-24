@@ -3,6 +3,7 @@
 #import "HGB.h"
 
 FOUNDATION_EXPORT NSString *HGBFileKey(NSURL *file);
+FOUNDATION_EXPORT NSSize HGBPDFCropSize(PDFPage *page);
 
 typedef struct {
     hgb_Size viewport;

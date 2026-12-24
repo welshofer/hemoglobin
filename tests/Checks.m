@@ -1011,6 +1011,24 @@ static void CheckInformation(HGBWindow *reader, NSString *detail) {
           @"File Information changed the reading position or zoom");
 }
 
+static void CheckPageInformation(NSURL *dir) {
+    NSURL *seed = [dir URLByAppendingPathComponent:@"Two Pages.pdf"];
+    PDF(seed, 2);
+    PDFDocument *doc = [[PDFDocument alloc] initWithURL:seed];
+    PDFPage *second = [doc pageAtIndex:1];
+    [second setBounds:NSMakeRect(30, 40, 300, 450) forBox:kPDFDisplayBoxCropBox];
+    second.rotation = 90;
+    NSURL *file = [dir URLByAppendingPathComponent:@"Rotated Page.pdf"];
+    Check([doc writeToURL:file], @"Cannot write mixed page fixture");
+    HGBWindow *reader = Open(@[file], hgb_Kind_Pdf);
+    CheckInformation(reader, @"612 × 792 pt");
+    Choose(reader, @"Contact Sheet");
+    [reader.board selectIndex:1];
+    CheckInformation(reader, @"450 × 300 pt");
+    Check(reader.viewer.page == 0 && reader.board.position.index == 1, @"Inspector changed the active page");
+    [reader close];
+}
+
 static void CheckRenames(NSURL *dir, BOOL snapshots) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSURL *folder = [dir URLByAppendingPathComponent:@"Research Papers" isDirectory:YES];
@@ -1678,6 +1696,7 @@ static void Benchmark(NSURL *dir) {
 static void Run(NSURL *dir, BOOL snapshots) {
     NSFileManager *fm = NSFileManager.defaultManager;
     CheckBrowser(dir, snapshots);
+    CheckPageInformation(dir);
     CheckRenames(dir, snapshots);
     if (snapshots) {
         NSApp.applicationIconImage = [[NSImage alloc] initWithContentsOfFile:@"target/Hemoglobin.app/Contents/Resources/Hemoglobin.icns"];

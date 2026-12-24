@@ -206,7 +206,9 @@ page. The reader keeps your zoom. External actions are not
 opened from the outline.
 
 **File → File Information…** shows the file size and kind. PDFs include the
-page count, permissions and any title or author in the metadata. For images,
+page count, permissions and any title or author in the metadata. The selected
+page's cropped dimensions are shown in PDF points after rotation. In Contact
+Sheet, select a page to inspect it without leaving the overview. For images,
 compare the original dimensions with the current preview and see the source
 color model and profile when available. **Preview bitmap** is the cost of
 the displayed raster, including row padding, not total process memory.
