@@ -1,0 +1,69 @@
+/// The helper travels with the signed bundle. A symlink on PATH follows the installed copy.
+namespace launcher
+
+priv const USAGE: str = "Usage: hgb [--] [FILE | FOLDER]...\nOpen images, PDFs or a folder in Hemoglobin.\n"
+
+priv fn bundle(executable: str) -> str fails { NotFound } {
+    let bin = std.path.parent(executable)?
+    let contents = std.path.parent(bin)?
+    let app = std.path.parent(contents)?
+    if !app.ends_with(".app") || std.path.file_name(bin)? != "MacOS" || std.path.file_name(contents)? != "Contents" {
+        fail NotFound {}
+    }
+    app
+}
+
+priv fn launch(args: [str]) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.sys.Nonzero, NotFound } {
+    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+        std.sys.Stdio.write_out(USAGE)?
+        return 0
+    }
+    let exe = std.path.resolve(std.sys.Process.self_path()?)?
+    let cmd = std.sys.command("/usr/bin/open")
+    std.sys.arg(mut cmd, "-a")
+    std.sys.arg(mut cmd, bundle(exe)?)
+    let options = true
+    for arg in args {
+        if options && arg == "--" {
+            options = false
+            continue
+        }
+        if options && arg.starts_with("-") {
+            std.sys.Stdio.eprintln("hgb: unknown option '$arg'. Use -- before filenames starting with '-'.")
+            return 2
+        }
+        if arg.is_empty() || !std.sys.Fs.exists(arg)? {
+            std.sys.Stdio.eprintln("hgb: no such file or folder: $arg")
+            return 1
+        }
+        // Only absolute files, never URL schemes or options interpreted by open(1).
+        std.sys.arg(mut cmd, std.path.resolve(arg)?)
+    }
+    let _ = std.sys.Process.run(cmd)?
+    0
+}
+
+priv fn command(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+    try {
+        launch(args.view_of())?
+    } catch {
+        NotFound { .. } => {
+            std.sys.Stdio.eprintln("hgb: keep hgb inside Hemoglobin.app and symlink it onto PATH")
+            1
+        },
+        std.sys.IoError { kind, path } => {
+            std.sys.Stdio.eprintln("hgb: $path: $kind")
+            1
+        },
+        std.sys.Nonzero { output } => {
+            std.sys.Stdio.eprintln("hgb: open failed: ${output.stderr.trim()}")
+            1
+        },
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemProcess } {
+        command(std.os.args())
+    }
+}

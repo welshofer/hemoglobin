@@ -1,0 +1,102 @@
+/// `blood run` builds a self-contained macOS bundle from this package and the system SDK.
+namespace hemoglobin
+
+priv const APP: str = "target/Hemoglobin.app"
+priv const BIN: str = "target/Hemoglobin.app/Contents/MacOS"
+priv const RES: str = "target/Hemoglobin.app/Contents/Resources"
+priv const ICONS: str = "target/Hemoglobin.iconset"
+
+priv struct ToolError {
+    priv message: str
+}
+
+priv fn run(tool: str, args: Vec<str>) -> () needs { std.sys.Process, std.sys.Stdio } fails { ToolError } {
+    let cmd = std.sys.command(tool)
+    for arg in args { std.sys.arg(mut cmd, arg) }
+    try {
+        let result = std.sys.Process.run(cmd)?
+        if result.stderr.len() > 0 { std.sys.Stdio.eprintln(result.stderr.trim()) }
+        if result.stdout.len() > 0 && tool == "target/Checks" { std.sys.Stdio.eprintln(result.stdout.trim()) }
+    } catch {
+        std.sys.IoError { kind, .. } => fail ToolError { message: "Could not start $tool: $kind" },
+        std.sys.Nonzero { output } => fail ToolError { message: "$tool failed:\n${output.stdout}${output.stderr}" },
+    }
+}
+
+priv fn icon() -> () needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { ToolError, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(ICONS)?
+    for side in [16u64, 32, 128, 256, 512] {
+        for factor in [1u64, 2] {
+            let pixels = side * factor
+            let suffix = if factor == 2 { "@2x" } else { "" }
+            let path = "$ICONS/icon_${side}x${side}${suffix}.png"
+            run("/usr/bin/sips", [
+                "-s", "format", "png", "-z", "$pixels", "$pixels", "mac/Icon.svg", "--out", path,
+            ])?
+        }
+    }
+    run("/usr/bin/iconutil", ["-c", "icns", ICONS, "-o", "$RES/Hemoglobin.icns"])?
+}
+
+priv fn link(entry: str, out: str) -> () needs { std.sys.Process, std.sys.Stdio } fails { ToolError } {
+    let args: Vec<str> = [
+        "clang", "-fobjc-arc", "-Os", "-Wl,-dead_strip", "-std=gnu17", "-Wall", "-Wextra", "-Werror",
+        "-Wno-unused-parameter", "-mmacosx-version-min=15.0", "-Itarget", "-Imac",
+        "mac/Reader.m", "mac/Canvas.m", "mac/Board.m", "mac/Window.m", "mac/App.m", entry.clone(), "target/libHGB.a",
+    ]
+    for framework in ["Foundation", "AppKit", "CoreGraphics", "ImageIO", "PDFKit", "QuartzCore", "UniformTypeIdentifiers"] {
+        args.push("-framework")
+        args.push(framework.clone())
+    }
+    if entry == "tests/Checks.m" {
+        args.push("-framework")
+        args.push("ScreenCaptureKit")
+    }
+    args.push("-o")
+    args.push(out.clone())
+    run("/usr/bin/xcrun", args)?
+}
+
+priv fn build(checks: bool) -> () needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { ToolError, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(BIN)?
+    std.sys.Fs.make_dir_all(RES)?
+    run("blood", ["build", "hgb.open", "--emit", "staticlib", "--emit-header", "target/HGB.h",
+                  "--opt", "s", "-o", "target/libHGB.a"])?
+    run("blood", ["build", "launcher.main", "--opt", "s", "-o", "$BIN/hgb"])?
+    link("mac/main.m", "$BIN/Hemoglobin")?
+    let info = std.sys.Fs.read("mac/Info.plist")?
+    std.sys.Fs.write("$APP/Contents/Info.plist", info)?
+    run("/usr/bin/plutil", ["-lint", "$APP/Contents/Info.plist", "mac/Hemoglobin.entitlements"])?
+    icon()?
+    run("/usr/bin/codesign", ["--force", "--sign", "-", "$BIN/hgb"])?
+    run("/usr/bin/codesign", ["--force", "--sign", "-", "--entitlements", "mac/Hemoglobin.entitlements", APP])?
+    run("/usr/bin/codesign", ["--verify", "--deep", "--strict", APP])?
+    if checks {
+        link("tests/Checks.m", "target/Checks")?
+        run("target/Checks", [])?
+    }
+    std.sys.Stdio.eprintln("Built $APP")
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemProcess } {
+        let args = std.os.args()
+        if args.len() > 1 || (args.len() == 1 && args[0] != "--test") {
+            std.sys.Stdio.eprintln("Usage: blood run [-- --test]")
+            return 2
+        }
+        try {
+            build(args.len() == 1)?
+            0
+        } catch {
+            ToolError { message } => {
+                std.sys.Stdio.eprintln(message)
+                1
+            },
+            std.sys.IoError { kind, path } => {
+                std.sys.Stdio.eprintln("Build I/O error: $path: $kind")
+                1
+            },
+        }
+    }
+}

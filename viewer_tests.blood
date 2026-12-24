@@ -1,0 +1,61 @@
+namespace hgb
+
+test "navigating a PDF keeps the file selected; changing files resets page state" {
+    let pending = open(Viewer {}, 3)
+    let pdf = finish(pending, pending.ticket, .Pdf, 1000)
+    let last = step(pdf, .Last)
+    assert last.file == 0 && last.page == 999 && last.ticket == pdf.ticket
+    assert step(last, .Next) == last
+    assert jump(last, 1000, false) == last
+    assert step(last, .Previous).page == 998
+    let next = step(last, .NextFile)
+    assert next.file == 1 && next.kind == .Loading
+    assert next.pages == 0 && next.page == 0 && next.ticket != pdf.ticket
+    let photo = finish(next, next.ticket, .Image, 0)
+    assert position(photo, false).count == 3
+    assert step(photo, .Next).file == 2
+    assert step(photo, .First).file == 0
+}
+
+test "rapid A B A selection and replacement ignore late and duplicate replies" {
+    let a = open(Viewer {}, 2)
+    let b = step(a, .Next)
+    let again = step(b, .Previous)
+    assert again.file == a.file && again.ticket != a.ticket
+    assert finish(again, a.ticket, .Image, 0) == again
+    assert finish(again, b.ticket, .Failed, 0) == again
+    let ready = finish(again, again.ticket, .Image, 0)
+    assert ready.kind == .Image
+    assert finish(ready, again.ticket, .Failed, 0) == ready
+    let closed = open(again, 0)
+    assert finish(closed, again.ticket, .Pdf, 2) == closed
+    assert step(closed, .Last) == closed && closed.kind == .Empty
+}
+
+test "unreadable files do not strand a collection" {
+    let s = open(Viewer {}, 2)
+    let broken = finish(s, s.ticket, .Pdf, 0)
+    assert broken.kind == .Failed
+    assert step(broken, .PreviousFile) == broken
+    let next = step(broken, .Next)
+    assert next.kind == .Loading && next.file == 1
+    assert step(next, .Next) == next
+}
+
+test "two-up navigation advances whole spreads and retains an unpaired last page" {
+    let pending = open(Viewer {}, 2)
+    let book = finish(pending, pending.ticket, .Pdf, 5)
+    book.pdf_mode = .TwoPages
+    let right = jump(book, 1, false)
+    assert step(right, .Previous) == right
+    let pair = step(right, .Next)
+    assert pair.page == 2 && pair.ticket == book.ticket
+    assert step(pair, .Previous).page == 0
+    let last = step(pair, .Next)
+    let shown = spread(position(last, false), .TwoPages)
+    assert shown.start == 4 && shown.end == 5
+    assert step(last, .Next) == last
+    assert step(last, .NextFile).file == 1
+    right.pdf_mode = .Single
+    assert right.page == 1 && step(right, .Previous).page == 0
+}

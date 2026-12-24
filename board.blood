@@ -1,0 +1,162 @@
+namespace hgb
+
+@repr(C)
+@derive(Copy)
+pub struct Rect {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub w: f64 = 0.0
+    pub h: f64 = 0.0
+}
+
+/// File geometry only. No decoded image buffers or view objects in the layout.
+@repr(C)
+@derive(Copy)
+pub struct Tile {
+    pub pixels: Size = Size {}
+    pub rect: Rect = Rect {}
+    pub zoom: f64 = 0.0
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Board {
+    pub mode: Mode = .Contact
+    pub canvas: Size = Size {}
+    pub range: Span = Span {}
+    pub columns: u64 = 1
+    pub zoom: f64 = 0.0
+}
+
+priv const GAP: f64 = 16.0
+priv const CARD: f64 = 176.0
+
+priv fn pitch(zoom: f64) -> Size {
+    Size { w: CARD * zoom, h: CARD * zoom + 22.0 }
+}
+
+/// Contact sheets are analytical: even a 100,000-page PDF needs no per-page array.
+priv fn contact(count: u64, viewport: Size, requested: f64) -> Board {
+    let width = std.f64.max(1.0, viewport.w - GAP)
+    let auto_columns = std.f64.max(1.0, (width / CARD).round())
+    let zoom = if positive(requested) { std.f64.clamp(requested, 0.5, 2.5) }
+               else { std.f64.clamp(width / auto_columns / CARD, 0.5, 2.5) }
+    let stride = pitch(zoom)
+    let columns = std.num.min(count, std.f64.max(1.0, ((width + 0.01) / stride.w).floor()).to_u64())
+    let rows = 1 + (count - 1) / columns
+    Board {
+        mode: .Contact
+        columns, zoom
+        range: Span { end: count }
+        canvas: Size {
+            w: std.f64.max(viewport.w, columns.to_f64() * stride.w + GAP)
+            h: std.f64.max(viewport.h, rows.to_f64() * stride.h + GAP)
+        }
+    }
+}
+
+priv fn source(tile: Tile, placeholder: Size) -> Size {
+    if valid_size(tile.pixels) { tile.pixels } else { placeholder }
+}
+
+/// File strips estimate unseen items from the viewport. Replace an estimate only
+/// when a visible file is decoded; never read an entire directory to measure it.
+@export("hgb_arrange")
+pub fn arrange(pos: Position, mode: Mode, viewport: Size, density: f64, requested: f64, mut tiles: [Tile]) -> Board {
+    if !valid_size(viewport) || !positive(density) || pos.index >= pos.count { return Board {} }
+    if mode == .Contact { return contact(pos.count, viewport, requested) }
+    if tiles.len() < pos.count || mode == .Single { return Board {} }
+    let w = std.f64.max(1.0, viewport.w - 2.0 * GAP)
+    let h = std.f64.max(1.0, viewport.h - 2.0 * GAP)
+    let manual = positive(requested)
+    let fixed = if manual { std.f64.clamp(requested, 0.01, 8.0) } else { 1.0 }
+    if mode == .TwoPages {
+        let pair = spread(pos, mode)
+        let two = pair.end - pair.start == 2
+        let usable = if two { std.f64.max(w - GAP, 1.0) } else { w }
+        let guess = Size { w: usable * density / (pair.end - pair.start).to_f64(), h: h * density }
+        let a = source(tiles[pair.start], guess)
+        let b = if two { source(tiles[pair.start + 1], guess) } else { Size {} }
+        let fit = std.f64.min(usable / (a.w + b.w), h / std.f64.max(a.h, b.h))
+        let zoom = if manual { fixed } else { std.f64.min(fit * density, 1.0) }
+        let ratio = zoom / density
+        let total = (a.w + b.w) * ratio + (if two { GAP } else { 0.0 })
+        let canvas = Size {
+            w: std.f64.max(viewport.w, total + 2.0 * GAP)
+            h: std.f64.max(viewport.h, std.f64.max(a.h, b.h) * ratio + 2.0 * GAP)
+        }
+        let x = (canvas.w - total) * 0.5
+        for i in pair.start..pair.end {
+            let size = if i == pair.start { a } else { b }
+            tiles[i].rect = Rect { x, y: (canvas.h - size.h * ratio) * 0.5, w: size.w * ratio, h: size.h * ratio }
+            tiles[i].zoom = zoom
+            x += size.w * ratio + GAP
+        }
+        return Board { mode, canvas, range: pair, zoom, columns: pair.end - pair.start }
+    }
+    let guess = Size { w: w * density, h: h * density }
+    let width = viewport.w
+    let y = GAP
+    for i in 0..pos.count {
+        let size = source(tiles[i], guess)
+        let zoom = if manual { fixed } else { std.f64.min(w * density / size.w, 1.0) }
+        let rect = Rect { y, w: size.w * zoom / density, h: size.h * zoom / density }
+        tiles[i].rect = rect
+        tiles[i].zoom = zoom
+        width = std.f64.max(width, rect.w + 2.0 * GAP)
+        y += rect.h + GAP
+    }
+    for i in 0..pos.count { tiles[i].rect.x = (width - tiles[i].rect.w) * 0.5 }
+    Board {
+        mode
+        canvas: Size { w: width, h: std.f64.max(y, viewport.h) }
+        range: Span { end: pos.count }
+        zoom: tiles[pos.index].zoom
+    }
+}
+
+@export("hgb_card")
+pub fn card(board: Board, index: u64) -> Rect {
+    if board.mode != .Contact || index >= board.range.end { return Rect {} }
+    let stride = pitch(board.zoom)
+    let x = (board.canvas.w - board.columns.to_f64() * stride.w) * 0.5
+    Rect {
+        x: x + (index % board.columns).to_f64() * stride.w
+        y: GAP * 0.5 + (index / board.columns).to_f64() * stride.h
+        w: stride.w
+        h: stride.h
+    }
+}
+
+priv fn row_at(tiles: [Tile], y: f64) -> u64 {
+    let lo: u64 = 0
+    let hi = tiles.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let rect = tiles[mid].rect
+        if rect.y + rect.h < y { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+/// Half-open range of tiles intersecting the viewport, without a linear scan on scroll.
+@export("hgb_visible")
+pub fn visible(board: Board, top: f64, height: f64, tiles: [Tile]) -> Span {
+    if board.range.end == 0 || !positive(height) || !top.is_finite() { return Span {} }
+    let y = std.f64.clamp(top, 0.0, board.canvas.h)
+    let bottom = std.f64.min(board.canvas.h, y + height)
+    if board.mode == .Contact {
+        let stride = pitch(board.zoom)
+        let first = (std.f64.max(0.0, y - GAP * 0.5) / stride.h).floor().to_u64()
+        let end = (std.f64.max(0.0, bottom - GAP * 0.5) / stride.h).ceil().to_u64()
+        return Span {
+            start: std.num.min(board.range.end, first.saturating_mul(board.columns))
+            end: std.num.min(board.range.end, end.saturating_mul(board.columns))
+        }
+    }
+    if board.mode == .TwoPages { return board.range }
+    let start = row_at(tiles, y)
+    let last = row_at(tiles, bottom)
+    let end = if last < tiles.len() && tiles[last].rect.y < bottom { last + 1 } else { last }
+    Span { start, end }
+}

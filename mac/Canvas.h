@@ -1,0 +1,10 @@
+#import "Reader.h"
+
+@interface HGBCanvas : NSScrollView
+@property (nonatomic, readonly) HGBAsset *asset;
+@property (nonatomic, readonly) HGBTarget target;
+@property (nonatomic, readonly) double zoom;
+@property (nonatomic, copy) void (^didZoom)(void);
+- (void)displayAsset:(HGBAsset *)asset;
+- (void)zoomTo:(double)zoom;
+@end

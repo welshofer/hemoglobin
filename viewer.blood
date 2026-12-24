@@ -1,0 +1,116 @@
+namespace hgb
+
+@repr(u8)
+@derive(Copy, Eq)
+pub enum Kind {
+    Empty, Loading, Image, Pdf, Failed
+}
+
+@repr(u8)
+@derive(Copy, Eq)
+pub enum Step {
+    Previous, Next, First, Last, PreviousFile, NextFile
+}
+
+@repr(u8)
+@derive(Copy, Eq)
+pub enum Mode {
+    Continuous, Single, TwoPages, Contact
+}
+
+/// One window. Only a change of file issues a new ticket to the reader.
+@repr(C)
+@derive(Copy, Eq)
+pub struct Viewer {
+    pub ticket: u64 = 0
+    pub files: u64 = 0
+    pub file: u64 = 0
+    pub pages: u64 = 0
+    pub page: u64 = 0
+    pub kind: Kind = .Empty
+    pub pdf_mode: Mode = .Continuous
+}
+
+@repr(C)
+@derive(Copy, Eq)
+pub struct Position {
+    pub index: u64
+    pub count: u64
+}
+
+@repr(C)
+@derive(Copy, Eq)
+pub struct Span {
+    pub start: u64 = 0
+    pub end: u64 = 0
+}
+
+@export("hgb_open")
+pub fn open(previous: Viewer, files: u64) -> Viewer {
+    Viewer {
+        ticket: previous.ticket.wrapping_add(1)
+        files
+        pdf_mode: previous.pdf_mode
+        kind: if files == 0 { .Empty } else { .Loading }
+    }
+}
+
+/// A slow decode must not replace a more recent selection, even after A -> B -> A.
+@export("hgb_finish")
+pub fn finish(s: Viewer, ticket: u64, kind: Kind, pages: u64) -> Viewer {
+    if s.ticket != ticket || s.kind != .Loading { return s }
+    match kind {
+        .Pdf if pages > 0 => Viewer { kind, pages, ..s },
+        .Image => Viewer { kind, ..s },
+        _ => Viewer { kind: .Failed, ..s },
+    }
+}
+
+@export("hgb_position")
+pub fn position(s: Viewer, files_only: bool) -> Position {
+    if !files_only && s.kind == .Pdf {
+        Position { index: s.page, count: s.pages }
+    } else {
+        Position { index: s.file, count: s.files }
+    }
+}
+
+@export("hgb_jump")
+pub fn jump(s: Viewer, index: u64, files_only: bool) -> Viewer {
+    let pos = position(s, files_only)
+    if index >= pos.count || index == pos.index { return s }
+    if !files_only && s.kind == .Pdf { return Viewer { page: index, ..s } }
+    let loading = open(s, s.files)
+    Viewer { file: index, ..loading }
+}
+
+/// A spread is anchored to the first page in each pair. Keep the exact selection
+/// separately: switching back to Single must not lose a selected right-hand page.
+@export("hgb_spread")
+pub fn spread(pos: Position, mode: Mode) -> Span {
+    if pos.index >= pos.count { return Span {} }
+    let width: u64 = if mode == .TwoPages { 2 } else { 1 }
+    let start = pos.index - pos.index % width
+    Span { start, end: start + std.num.min(width, pos.count - start) }
+}
+
+@export("hgb_advance")
+pub fn advance(pos: Position, mode: Mode, direction: Step) -> u64 {
+    if pos.index >= pos.count { return pos.index }
+    let group = spread(pos, mode)
+    match direction {
+        .First => 0,
+        .Last => pos.count - 1,
+        .Previous | .PreviousFile => if group.start == 0 { pos.index } else {
+            spread(Position { index: group.start - 1, count: pos.count }, mode).start
+        },
+        .Next | .NextFile => if group.end < pos.count { group.end } else { pos.index },
+    }
+}
+
+@export("hgb_step")
+pub fn step(s: Viewer, direction: Step) -> Viewer {
+    let files_only = direction is .PreviousFile | .NextFile
+    let mode = if !files_only && s.kind == .Pdf { s.pdf_mode } else { Mode.Single }
+    jump(s, advance(position(s, files_only), mode, direction), files_only)
+}

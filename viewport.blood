@@ -1,0 +1,119 @@
+namespace hgb
+
+@repr(C)
+@derive(Copy, Eq)
+pub struct Size {
+    pub w: f64 = 0.0
+    pub h: f64 = 0.0
+}
+
+@repr(C)
+@derive(Copy, Eq)
+pub struct Point {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+}
+
+/// All coordinates are in points. A zoom of one means one physical pixel per source pixel.
+@repr(C)
+@derive(Copy)
+pub struct Layout {
+    pub zoom: f64 = 0.0
+    pub image: Size = Size {}
+    pub origin: Point = Point {}
+    pub scroll: Point = Point {}
+}
+
+priv fn positive(v: f64) -> bool {
+    v > 0.0 && v.is_finite()
+}
+
+priv fn valid_size(size: Size) -> bool {
+    positive(size.w) && positive(size.h)
+}
+
+priv fn unit(v: f64) -> f64 {
+    std.f64.clamp(v, 0.0, 1.0)
+}
+
+/// Map a point on the scrolling canvas back to normalized image coordinates.
+@export("hgb_focus")
+pub fn focus(layout: Layout, point: Point) -> Point {
+    if !valid_size(layout.image) { return Point { x: 0.5, y: 0.5 } }
+    Point {
+        x: unit((point.x - layout.origin.x) / layout.image.w)
+        y: unit((point.y - layout.origin.y) / layout.image.h)
+    }
+}
+
+priv fn scale(pixels: Size, viewport: Size, density: f64, requested: f64) -> f64 {
+    if positive(requested) { return std.f64.clamp(requested, 0.0001, 32.0) }
+    let margin = std.f64.min(36.0, std.f64.min(viewport.w, viewport.h) * 0.1)
+    let fit = std.f64.min((viewport.w - margin) / pixels.w, (viewport.h - margin) / pixels.h)
+    std.f64.min(fit * density, 1.0)
+}
+
+/// A requested zoom of zero tracks the window. At other scales keep the same source
+/// pixel under the anchor until the canvas runs out of scrollable space.
+@export("hgb_layout")
+pub fn layout(pixels: Size, viewport: Size, density: f64, requested: f64, at: Point, anchor: Point) -> Layout {
+    if !valid_size(pixels) || !valid_size(viewport) || !positive(density) { return Layout {} }
+    let zoom = scale(pixels, viewport, density, requested)
+    let image = Size { w: pixels.w * zoom / density, h: pixels.h * zoom / density }
+    let dx = image.w - viewport.w
+    let dy = image.h - viewport.h
+    Layout {
+        zoom
+        image
+        origin: Point { x: std.f64.max(-dx * 0.5, 0.0), y: std.f64.max(-dy * 0.5, 0.0) }
+        scroll: Point {
+            x: std.f64.clamp(unit(at.x) * image.w - anchor.x, 0.0, std.f64.max(dx, 0.0))
+            y: std.f64.clamp(unit(at.y) * image.h - anchor.y, 0.0, std.f64.max(dy, 0.0))
+        }
+    }
+}
+
+@export("hgb_zoom_step")
+pub fn zoom_step(current: f64, inward: bool) -> f64 {
+    let stops: [f64; 19] = [0.0001, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.125, 0.25, 0.5,
+                            0.75, 1.0, 1.25, 1.5, 2.0, 4.0, 8.0, 16.0, 32.0]
+    let lower = stops[0]
+    for stop in stops {
+        if inward && stop > current * 1.00001 { return stop }
+        if stop < current * 0.99999 { lower = stop }
+    }
+    if inward { 32.0 } else { lower }
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Decode {
+    pub pixels: Size = Size {}
+    pub edge: u64 = 0
+    pub limit: u64 = 0
+}
+
+@export("hgb_thumb_edge")
+pub fn thumb_edge(viewport: Size, density: f64) -> u64 {
+    if !valid_size(viewport) || !positive(density) { return 0 }
+    let px = std.f64.max(viewport.w, viewport.h) * density
+    std.f64.clamp((px / 32.0).ceil() * 32.0, 64.0, 1024.0).to_u64()
+}
+
+/// Never ask ImageIO for an unbounded full-size raster. Round upward to absorb small
+/// window resizes, but cap the long edge and area independently for panoramas.
+@export("hgb_decode")
+pub fn decode(raw: Size, orientation: u32, viewport: Size, density: f64, requested: f64, thumbnail: bool) -> Decode {
+    if !valid_size(raw) || !valid_size(viewport) || !positive(density) { return Decode {} }
+    if raw.w > 1_000_000.0 || raw.h > 1_000_000.0 || raw.w * raw.h > 512_000_000.0 {
+        return Decode {}
+    }
+    let pixels = if orientation >= 5 && orientation <= 8 { Size { w: raw.h, h: raw.w } } else { raw }
+    let longest = std.f64.max(pixels.w, pixels.h)
+    let area_scale = std.f64.sqrt(16_777_216.0 / (pixels.w * pixels.h))
+    let cap = if thumbnail { thumb_edge(viewport, density).to_f64() } else { 8192.0 }
+    let ceiling = std.f64.min(cap, longest * std.f64.min(1.0, area_scale)).floor()
+    let zoom = scale(pixels, viewport, density, requested)
+    let target = if thumbnail { cap } else { (longest * zoom / 128.0).ceil() * 128.0 }
+    Decode { pixels, edge: std.f64.min(target, ceiling).to_u64(), limit: ceiling.to_u64() }
+}

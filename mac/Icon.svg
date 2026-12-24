@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="ruby" x2=".34" y2="1">
+      <stop stop-color="#ff5266"/>
+      <stop offset=".46" stop-color="#db103f"/>
+      <stop offset="1" stop-color="#8c002e"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".24" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".66" stop-color="#fff5f3"/>
+      <stop offset="1" stop-color="#ffd6d8"/>
+    </linearGradient>
+    <linearGradient id="drop" x2=".7" y2="1">
+      <stop stop-color="#ff6273"/>
+      <stop offset=".55" stop-color="#ec1844"/>
+      <stop offset="1" stop-color="#ac0038"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="106" width="824" height="824" rx="188" fill="#660024"/>
+  <rect x="100" y="100" width="824" height="818" rx="188" fill="url(#ruby)"/>
+  <rect x="104" y="104" width="816" height="810" rx="184" fill="none" stroke="#fff" stroke-opacity=".15" stroke-width="7"/>
+  <g transform="rotate(13 512 512)">
+    <rect x="346" y="250" width="412" height="542" rx="66" fill="#6b0028" opacity=".4"/>
+    <rect x="346" y="234" width="412" height="542" rx="66" fill="#ff97a1"/>
+    <rect x="351" y="239" width="402" height="532" rx="61" fill="none" stroke="#ffc5ca" stroke-width="7"/>
+  </g>
+  <g transform="rotate(-11 512 512)">
+    <rect x="270" y="258" width="436" height="550" rx="65" fill="#69001f" opacity=".28"/>
+    <rect x="270" y="240" width="436" height="550" rx="65" fill="#eaa4a9"/>
+    <rect x="270" y="230" width="436" height="550" rx="65" fill="url(#paper)"/>
+    <path d="M488 336C462 389 358 474 358 557a130 130 0 0 0 260 0c0-83-104-168-130-221Z" fill="url(#drop)"/>
+    <path d="M358 557c6 52 33 84 75 84 70 0 85-104 157-160 20 28 28 53 28 76a130 130 0 0 1-260 0Z" fill="#a30036" opacity=".29"/>
+    <path d="M397 542c6-31 26-55 51-82" fill="none" stroke="#ffb1ac" stroke-width="22" stroke-linecap="round"/>
+  </g>
+</svg>

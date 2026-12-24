@@ -1,0 +1,47 @@
+namespace hgb
+
+test "fit centers a landscape raster, actual size respects Retina pixels" {
+    let pixels = Size { w: 4000.0, h: 2000.0 }
+    let viewport = Size { w: 1036.0, h: 800.0 }
+    let center = Point { x: 518.0, y: 400.0 }
+    let middle = Point { x: 0.5, y: 0.5 }
+    let fit = layout(pixels, viewport, 2.0, 0.0, middle, center)
+    assert fit.zoom == 0.5 && fit.origin.x == 18.0 && fit.origin.y == 150.0
+    assert fit.image.w == 1000.0 && fit.image.h == 500.0
+    assert focus(fit, center) == middle
+    let actual = layout(pixels, viewport, 2.0, 1.0, middle, center)
+    assert actual.image.w == 2000.0 && actual.image.h == 1000.0
+    assert actual.scroll.x == 482.0 && actual.scroll.y == 100.0
+}
+
+test "zoom preserves an off-center focal point but never scrolls past an edge" {
+    let pixels = Size { w: 1600.0, h: 1200.0 }
+    let viewport = Size { w: 800.0, h: 600.0 }
+    let anchor = Point { x: 200.0, y: 250.0 }
+    let fixed = Point { x: 0.75, y: 0.25 }
+    let enlarged = layout(pixels, viewport, 1.0, 2.0, fixed, anchor)
+    let after = Point { x: enlarged.scroll.x + anchor.x, y: enlarged.scroll.y + anchor.y }
+    assert focus(enlarged, after) == fixed
+    let edge = layout(pixels, viewport, 1.0, 1.0, Point { x: 0.0, y: 1.0 }, anchor)
+    assert edge.scroll.x == 0.0 && edge.scroll.y == 600.0
+    assert zoom_step(zoom_step(1.0, true), false) == 1.0
+    assert zoom_step(32.0, true) == 32.0
+}
+
+test "ImageIO requests follow orientation and viewport, not the source allocation" {
+    let large = Size { w: 12000.0, h: 8000.0 }
+    let window = Size { w: 1200.0, h: 800.0 }
+    let plan = decode(large, 6, window, 2.0, 0.0, false)
+    assert plan.pixels.w == large.h && plan.pixels.h == large.w
+    assert plan.edge >= 1528 && plan.edge <= 1656
+    let detail = decode(large, 1, window, 2.0, 1.0, false)
+    assert detail.edge > plan.edge && detail.limit == detail.edge
+    assert detail.edge * detail.edge * 2 <= 16_777_216 * 3
+    assert decode(large, 1, Size { w: 112.0, h: 112.0 }, 2.0, 1.0, true).edge == 224
+    assert decode(large, 1, window, 2.0, 1.0, true).edge == 1024
+    let panorama = Size { w: 100000.0, h: 100.0 }
+    assert decode(panorama, 1, window, 2.0, 1.0, false).edge == 8192
+    assert decode(Size {}, 0, window, 2.0, 0.0, false).edge == 0
+    assert decode(large, 0, Size {}, 2.0, 0.0, false).edge == 0
+    assert decode(Size { w: 999999.0, h: 999999.0 }, 1, window, 1.0, 0.0, false).edge == 0
+}

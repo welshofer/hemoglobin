@@ -1,0 +1,5 @@
+Package {
+    name: "launcher"
+    entry: "launcher.main"
+    caps: [.Env, .Process, .Stdio, .Fs]
+}

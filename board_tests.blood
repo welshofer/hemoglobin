@@ -1,0 +1,47 @@
+namespace hgb
+
+test "contact sheets scale and reflow without allocating per-page geometry" {
+    let viewport = Size { w: 896.0, h: 660.0 }
+    let pos = Position { count: 100000, index: 98764 }
+    let empty: Vec<Tile> = []
+    let grid = arrange(pos, .Contact, viewport, 2.0, 1.0, mut empty.items.slice_mut(0, 0))
+    assert grid.columns == 5
+    let anchor = card(grid, pos.index)
+    let visible_rows = visible(grid, anchor.y, viewport.h, empty.view_of())
+    assert visible_rows.start <= pos.index && visible_rows.end > pos.index
+    assert visible_rows.end - visible_rows.start <= 20
+    let big = arrange(pos, .Contact, viewport, 2.0, 2.0, mut empty.items.slice_mut(0, 0))
+    assert big.columns == 2 && card(big, pos.index).w == 2.0 * anchor.w
+    let tail = visible(big, big.canvas.h - viewport.h, viewport.h, empty.view_of())
+    assert tail.end == pos.count && tail.start < tail.end
+}
+
+test "continuous images follow the viewport or display physical pixels at 100 percent" {
+    let viewport = Size { w: 832.0, h: 500.0 }
+    let pos = Position { count: 3, index: 0 }
+    let tall = Tile { pixels: Size { w: 3200.0, h: 4800.0 } }
+    let wide = Tile { pixels: Size { w: 2400.0, h: 1200.0 } }
+    let items: Vec<Tile> = [tall, wide, tall]
+    let fit = arrange(pos, .Continuous, viewport, 2.0, 0.0, mut items.items.slice_mut(0, 3))
+    assert fit.canvas.w == viewport.w
+    assert items[0].rect.h == 1200.0 && items[1].rect.h == 400.0
+    let middle = visible(fit, items[1].rect.y, 300.0, items.view_of())
+    assert middle.start == 1 && middle.end == 2
+    let actual = arrange(pos, .Continuous, viewport, 2.0, 1.0, mut items.items.slice_mut(0, 3))
+    assert actual.canvas.w > viewport.w && items[0].rect.w == 1600.0
+}
+
+test "paired photos fit with the same pixel scale and center the last singleton" {
+    let viewport = Size { w: 1248.0, h: 900.0 }
+    let pos = Position { count: 3, index: 1 }
+    let large = Tile { pixels: Size { w: 1600.0, h: 1200.0 } }
+    let small = Tile { pixels: Size { w: 800.0, h: 800.0 } }
+    let items: Vec<Tile> = [large, small, large]
+    let pair = arrange(pos, .TwoPages, viewport, 1.0, 0.0, mut items.items.slice_mut(0, 3))
+    assert pair.zoom == 0.5 && items[0].rect.w == 800.0 && items[1].rect.w == 400.0
+    assert items[1].rect.x > items[0].rect.x + items[0].rect.w
+    pos.index = 2
+    let last = arrange(pos, .TwoPages, viewport, 1.0, 0.0, mut items.items.slice_mut(0, 3))
+    assert last.range.start == 2 && last.range.end == 3
+    assert items[2].rect.x * 2.0 + items[2].rect.w == last.canvas.w
+}
