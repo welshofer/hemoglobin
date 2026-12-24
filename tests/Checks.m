@@ -8,6 +8,10 @@
 #import <mach/mach_time.h>
 #import <sys/stat.h>
 
+@interface HGBWindow (RefinementChecks)
+- (void)refine;
+@end
+
 static void Check(BOOL passed, NSString *reason) {
     if (!passed) [NSException raise:@"HemoglobinCheck" format:@"%@", reason];
 }
@@ -172,12 +176,10 @@ static void Snapshot(NSWindowController *controller, NSURL *destination, BOOL la
     Check(png.length > 1000 && [png writeToURL:destination atomically:YES], @"Cannot capture the test window");
 }
 
-static HGBAsset *Read(NSURL *url, HGBRead mode, BOOL shouldOpen) {
-    HGBReader *reader = [HGBReader new];
+static HGBAsset *ReadAt(HGBReader *reader, NSURL *url, HGBTarget target, HGBRead mode, BOOL shouldOpen) {
     __block HGBAsset *result = nil;
     __block NSError *problem = nil;
     __block BOOL done = NO;
-    HGBTarget target = mode == HGBThumbnail ? (HGBTarget){{112,112}, 2, 0} : (HGBTarget){{936,636}, 2, 0};
     [reader read:url target:target mode:mode completion:^(HGBAsset *asset, NSError *error) {
         Check(NSThread.isMainThread, @"Reader completion changed threads");
         result = asset;
@@ -187,6 +189,43 @@ static HGBAsset *Read(NSURL *url, HGBRead mode, BOOL shouldOpen) {
     WaitFor(^BOOL{ return done; }, url.lastPathComponent);
     Check(shouldOpen ? (result && !problem) : (!result && problem), problem.localizedDescription ?: url.lastPathComponent);
     return result;
+}
+
+static HGBAsset *Read(NSURL *url, HGBRead mode, BOOL shouldOpen) {
+    HGBTarget target = mode == HGBThumbnail ? (HGBTarget){{112,112}, 2, 0} : (HGBTarget){{936,636}, 2, 0};
+    return ReadAt([HGBReader new], url, target, mode, shouldOpen);
+}
+
+static void CheckCachedFit(NSURL *photo) {
+    HGBReader *reader = [HGBReader new];
+    HGBTarget manual = {{936,636}, 2, 0.5};
+    HGBAsset *detail = ReadAt(reader, photo, manual, HGBDisplay, YES);
+    HGBTarget near = {{936,636}, 2, 0};
+    HGBTarget small = {{436,336}, 2, 0};
+    Check(![detail needsResamplingForTarget:near], @"A modest resize discarded useful detail");
+    Check(![detail needsResamplingForTarget:(HGBTarget){{436,336}, 2, 0.1}], @"Manual zoom lost detail");
+    Check([detail needsResamplingForTarget:small], @"An oversized cache entry was accepted for Fit");
+    HGBAsset *fit = ReadAt(reader, photo, small, HGBDisplay, YES);
+    hgb_Size pixels = detail.plan.pixels;
+    uint64_t expected = hgb_decode(&pixels, 1, &small.viewport, small.density, 0, false).edge;
+    Check(fit.plan.edge == expected && CGImageGetWidth(fit.image) == expected,
+          @"Reading the same image at Fit retained the larger cached raster");
+}
+
+static void CheckLateFit(HGBWindow *image) {
+    HGBAsset *detail = image.canvas.asset;
+    [image fit:nil];
+    // Start the delayed work now and hold its main-queue delivery until after the next zoom.
+    [image refine];
+    NSOperation *request = [image valueForKey:@"request"];
+    Check(request != nil, @"No pending Fit read");
+    [request waitUntilFinished];
+    [image.canvas zoomTo:0.25];
+    __block BOOL delivered = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{ delivered = YES; });
+    WaitFor(^BOOL{ return delivered; }, @"delivery of the superseded Fit result");
+    Check(image.canvas.asset == detail && image.canvas.zoom == 0.25,
+          @"A finished Fit read replaced the manual zoom's high-detail image");
 }
 
 static NSMenuItem *Command(hgb_Step direction) {
@@ -985,6 +1024,7 @@ static void Run(NSURL *dir, BOOL snapshots) {
     HGBAsset *fitted = Read(photo, HGBDisplay, YES);
     Check(fitted.plan.pixels.w == 6000 && CGImageGetWidth(fitted.image) >= 1800 &&
           CGImageGetWidth(fitted.image) < 2000, @"24 MP photo wasn't sampled to the Retina viewport");
+    CheckCachedFit(photo);
     HGBAsset *oriented = Read(rotated, HGBDisplay, YES);
     Check(oriented.plan.pixels.w == 80 && oriented.plan.pixels.h == 160 &&
           CGImageGetWidth(oriented.image) == 80 && CGImageGetHeight(oriented.image) == 160, @"EXIF orientation failed");
@@ -1038,14 +1078,26 @@ static void Run(NSURL *dir, BOOL snapshots) {
     Check(image.canvas.zoom > 0 && image.canvas.zoom < 1, @"Image did not fit");
     Snapshot(image, snapshots ? [dir URLByAppendingPathComponent:@"Image.png"] : nil, YES);
     uint64_t edge = image.canvas.asset.plan.edge;
+    [image.canvas zoomTo:0.5];
+    WaitFor(^BOOL{ return image.canvas.asset.plan.edge > edge; }, @"intermediate cacheable zoom");
+    uint64_t intermediate = image.canvas.asset.plan.edge;
     [image actualSize:nil];
     Check(image.canvas.zoom == 1 && image.canvas.documentVisibleRect.size.width < image.canvas.documentView.frame.size.width,
           @"Actual size was not pannable");
-    WaitFor(^BOOL{ return image.canvas.asset.plan.edge > edge; }, @"higher-detail decode after zoom");
+    WaitFor(^BOOL{ return image.canvas.asset.plan.edge > intermediate; }, @"higher-detail decode after zoom");
+    uint64_t detailedEdge = image.canvas.asset.plan.edge;
+    size_t detailedBytes = CGImageGetBytesPerRow(image.canvas.asset.image) * CGImageGetHeight(image.canvas.asset.image);
     [image zoomIn:nil];
     Check(image.canvas.zoom > 1, @"Zoom in failed");
     [image fit:nil];
     Check(image.canvas.target.zoom == 0 && image.canvas.zoom < 1, @"Fit did not reset manual zoom");
+    WaitFor(^BOOL{ return image.canvas.asset.plan.edge == edge; }, @"release of excess detail after Fit");
+    Check(CGImageGetBytesPerRow(image.canvas.asset.image) * CGImageGetHeight(image.canvas.asset.image) < detailedBytes / 2,
+          @"The fit bitmap retained most of the high-resolution pixels");
+    Snapshot(image, nil, YES);
+    [image actualSize:nil];
+    WaitFor(^BOOL{ return image.canvas.asset.plan.edge == detailedEdge; }, @"restoring detail after Fit");
+    CheckLateFit(image);
     [image close];
 
     HGBWindow *pdf = Open(@[book], hgb_Kind_Pdf);

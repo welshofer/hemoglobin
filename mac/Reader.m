@@ -78,9 +78,16 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NS
     if (_image) CGImageRelease(_image);
 }
 
-- (BOOL)needsDetail:(HGBTarget)target {
-    if (!_image || _plan.edge >= _plan.limit) return NO;
-    return hgb_decode(&_plan.pixels, 1, &target.viewport, target.density, target.zoom, false).edge > _plan.edge;
+- (BOOL)needsResamplingForTarget:(HGBTarget)target exactFit:(BOOL)exactFit {
+    if (!_image) return NO;
+    uint64_t edge = hgb_decode(&_plan.pixels, 1, &target.viewport, target.density, target.zoom, false).edge;
+    if (!edge || edge == _plan.edge) return NO;
+    // Once the canvas requests a refit, don't settle for an intermediate cached zoom level.
+    return edge > _plan.edge || (target.zoom == 0 && (exactFit || edge <= _plan.edge / 2));
+}
+
+- (BOOL)needsResamplingForTarget:(HGBTarget)target {
+    return [self needsResamplingForTarget:target exactFit:NO];
 }
 
 - (BOOL)matches:(NSDictionary *)attributes {
@@ -271,7 +278,8 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NS
                 if (!attrs || ![attrs.fileType isEqualToString:NSFileTypeRegular]) {
                     asset = nil;
                     if (!error) error = Problem(@"Choose a regular image or PDF file.");
-                } else if (!operation.cancelled && (![asset matches:attrs] || (!thumbnail && [asset needsDetail:target]))) {
+                } else if (!operation.cancelled && (![asset matches:attrs] ||
+                           (!thumbnail && [asset needsResamplingForTarget:target exactFit:mode == HGBRefine]))) {
                     asset = [HGBAsset new];
                     if (![asset readURL:url attributes:attrs target:target mode:mode error:&error]) asset = nil;
                 }
@@ -291,7 +299,7 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NS
         job.queuePriority = NSOperationQueuePriorityLow;
         [_preloads addObject:job];
     }
-    NSOperationQueue *queue = mode == HGBDisplay ? _display : _background;
+    NSOperationQueue *queue = (mode == HGBDisplay || mode == HGBRefine) ? _display : _background;
     [queue addOperation:job];
     return job;
 }
