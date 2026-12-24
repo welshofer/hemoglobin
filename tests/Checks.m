@@ -629,6 +629,28 @@ static NSButton *Button(NSView *view, NSString *title) {
     return nil;
 }
 
+static BOOL HasText(NSView *view, NSString *text) {
+    if ([view isKindOfClass:NSTextField.class] && [[(NSTextField *)view stringValue] isEqual:text]) return YES;
+    for (NSView *child in view.subviews) if (HasText(child, text)) return YES;
+    return NO;
+}
+
+static void CheckInformation(HGBWindow *reader, NSString *detail) {
+    NSMenuItem *item = [[NSApp.mainMenu itemWithTitle:@"File"].submenu itemWithTitle:@"File Information…"];
+    uint64_t page = reader.viewer.page;
+    double scale = reader.viewer.kind == hgb_Kind_Pdf ? reader.pdfView.scaleFactor : reader.canvas.zoom;
+    Check(item && [(id<NSMenuItemValidation>)reader validateMenuItem:item] &&
+          [NSApp sendAction:item.action to:reader from:item], @"File Information unavailable");
+    WaitFor(^BOOL{ return reader.window.attachedSheet != nil; }, @"file information sheet");
+    NSView *view = reader.window.attachedSheet.contentView;
+    Check(HasText(view, reader.window.representedURL.lastPathComponent) && HasText(view, detail),
+          @"File Information is missing the active document's metadata");
+    [Button(view, @"Done") performClick:nil];
+    WaitFor(^BOOL{ return !reader.window.attachedSheet; }, @"dismissing information");
+    Check(reader.viewer.page == page && scale == (reader.viewer.kind == hgb_Kind_Pdf ? reader.pdfView.scaleFactor : reader.canvas.zoom),
+          @"File Information changed the reading position or zoom");
+}
+
 static void CheckRenames(NSURL *dir, BOOL snapshots) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSURL *folder = [dir URLByAppendingPathComponent:@"Research Papers" isDirectory:YES];
@@ -860,6 +882,7 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
           [browser.categories isDescendantOf:browser.splitView.arrangedSubviews[0]], @"Pane order or PDF canvas is wrong");
     WaitFor(^BOOL{ return !browser.indexing; }, @"building automatic topics");
     Check([[reader.pdfView.document pageAtIndex:0].string containsString:titles[0]], @"The first PDF was not displayed");
+    CheckInformation(reader, titles[0]);
     WaitFor(^BOOL{ return browser.documents.visibleItems.count > 1; }, @"visible cover grid");
     CheckBrowserSelection(reader);
     if (snapshots) {
@@ -1211,6 +1234,7 @@ static void Run(NSURL *dir, BOOL snapshots) {
           @"Single photo must not offer multi-file layouts");
     Check(image.canvas.zoom > 0 && image.canvas.zoom < 1, @"Image did not fit");
     Snapshot(image, snapshots ? [dir URLByAppendingPathComponent:@"Image.png"] : nil, YES);
+    CheckInformation(image, @"6000 × 4000 pixels");
     uint64_t edge = image.canvas.asset.plan.edge;
     [image.canvas zoomTo:0.5];
     WaitFor(^BOOL{ return image.canvas.asset.plan.edge > edge; }, @"intermediate cacheable zoom");
@@ -1251,6 +1275,7 @@ static void Run(NSURL *dir, BOOL snapshots) {
     WaitFor(^BOOL{ return pdf.viewer.page == 6; }, @"native PDF scrolling to page 7");
     [pdf actualSize:nil];
     Check(!pdf.pdfView.autoScales && pdf.pdfView.scaleFactor == 1, @"PDF actual size failed");
+    CheckInformation(pdf, @"1000");
     [pdf fit:nil];
     Check(pdf.pdfView.autoScales, @"PDF fit did not track width");
     CheckFind(pdf, dir, snapshots);

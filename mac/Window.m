@@ -746,6 +746,51 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 
 #pragma mark - Commands
 
+static void InfoRow(NSGridView *grid, NSString *name, id value) {
+    if (![value isKindOfClass:NSString.class] || ![value length]) return;
+    NSTextField *key = [NSTextField labelWithString:name];
+    key.textColor = NSColor.secondaryLabelColor;
+    key.alignment = NSTextAlignmentRight;
+    NSTextField *text = [NSTextField labelWithString:value];
+    text.selectable = YES;
+    text.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    text.toolTip = value;
+    [text.widthAnchor constraintEqualToConstant:220].active = YES;
+    [grid addRowWithViews:@[key, text]];
+}
+
+- (IBAction)showInformation:(id)sender {
+    if (![self enabled:@selector(showInformation:) tag:0]) return;
+    NSGridView *grid = [NSGridView new];
+    grid.rowSpacing = 8;
+    grid.columnSpacing = 12;
+    InfoRow(grid, @"Name", _files[_viewer.file].lastPathComponent);
+    InfoRow(grid, @"Kind", _asset.format);
+    InfoRow(grid, @"File size", [NSByteCountFormatter stringFromByteCount:_asset.bytes countStyle:NSByteCountFormatterCountStyleFile]);
+    PDFDocument *pdf = _asset.pdf;
+    if (pdf) {
+        NSDictionary *metadata = pdf.documentAttributes;
+        InfoRow(grid, @"Title", metadata[PDFDocumentTitleAttribute]);
+        InfoRow(grid, @"Author", metadata[PDFDocumentAuthorAttribute]);
+        InfoRow(grid, @"Pages", @(_asset.pages).stringValue);
+        InfoRow(grid, @"Copy text", pdf.allowsCopying ? @"Allowed" : @"Restricted");
+        InfoRow(grid, @"Printing", pdf.allowsPrinting ? @"Allowed" : @"Restricted");
+    } else {
+        hgb_Size pixels = _asset.plan.pixels;
+        InfoRow(grid, @"Dimensions", [NSString stringWithFormat:@"%.0f × %.0f pixels", pixels.w, pixels.h]);
+        InfoRow(grid, @"Preview", [NSString stringWithFormat:@"%zu × %zu pixels",
+            CGImageGetWidth(_asset.image), CGImageGetHeight(_asset.image)]);
+    }
+    [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
+    [grid setFrameSize:grid.fittingSize];
+    NSAlert *sheet = [NSAlert new];
+    sheet.messageText = @"File Information";
+    sheet.icon = Symbol(pdf ? @"doc.richtext" : @"photo", _asset.format);
+    sheet.accessoryView = grid;
+    [sheet addButtonWithTitle:@"Done"];
+    [sheet beginSheetModalForWindow:self.window completionHandler:nil];
+}
+
 - (void)transition:(hgb_Viewer)next {
     BOOL newFile = next.ticket != _viewer.ticket;
     BOOL newPage = next.page != _viewer.page;
@@ -1071,6 +1116,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 - (void)applyPercent:(NSMenuItem *)sender { [self zoomTo:sender.tag / 100.0]; }
 
 - (BOOL)enabled:(SEL)action tag:(NSInteger)tag {
+    if (action == @selector(showInformation:)) return _asset && (!_board || _asset.pdf) && !self.window.attachedSheet;
     if (action == @selector(visitHistory:))
         return !_board && _asset.pdf && !_position.currentEditor && !_findField.currentEditor &&
             (tag ? _pdfView.canGoForward : _pdfView.canGoBack);
