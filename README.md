@@ -194,7 +194,9 @@ advances past that occurrence. The query stays in this window.
 Search ignores case by default. Choose **Match Case** from the magnifying
 glass menu to distinguish capitalization until you close Find. Search wraps
 at either end and stays within a page for each match. Press Return or
-Shift-Return to move between matches. Escape in the
+Shift-Return to move between matches. Using a page command while Find is
+open cancels a pending match but keeps the query. The next search starts at
+the destination. Escape in the
 field or **Done** closes the row. Find reuses a separate PDF reader for hits.
 A miss releases that reader and stops further scans until the query changes.
 Clearing the field, dismissing Find or changing files also releases it.

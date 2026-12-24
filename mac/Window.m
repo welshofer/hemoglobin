@@ -906,6 +906,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
     if (newFile) {
         [self readSelection];
     } else if (newPage) {
+        [self leaveFindLocation];
         [_pdfView goToPage:[_asset.pdf pageAtIndex:next.page]];
         [self updateControls];
     }
@@ -913,6 +914,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 
 - (IBAction)visitHistory:(id)sender {
     if (![self enabled:@selector(visitHistory:) tag:[sender tag]]) return;
+    [self leaveFindLocation];
     if ([sender tag]) [_pdfView goForward:sender];
     else [_pdfView goBack:sender];
 }
@@ -1105,6 +1107,13 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
     if (_found && _pdfView.currentSelection == _found) [_pdfView clearSelection];
     _found = nil;
     _findStatus.stringValue = @"";
+}
+
+- (void)leaveFindLocation {
+    if (!_findBar) return;
+    // A completed miss applies to the entire document, not just the page we left.
+    if (_found || _search) [self clearMatch];
+    [self cancelSearch];
 }
 
 - (void)removeFindBar {
