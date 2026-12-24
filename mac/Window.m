@@ -144,7 +144,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 
 @interface HGBContents : NSViewController <NSOutlineViewDataSource, NSOutlineViewDelegate>
 @property (nonatomic, strong) PDFOutline *root;
-@property (nonatomic, copy) void (^openPage)(PDFPage *);
+@property (nonatomic, copy) void (^openDestination)(PDFDestination *);
 @end
 
 @implementation HGBContents
@@ -199,8 +199,8 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 - (void)chooseChapter:(NSOutlineView *)tree {
     if (tree.selectedRow < 0) return;
     PDFOutline *item = [tree itemAtRow:tree.selectedRow];
-    PDFPage *page = item.destination.page;
-    if (page) _openPage(page);
+    PDFDestination *destination = item.destination;
+    if (destination.page) _openDestination(destination);
     else if (item.numberOfChildren) {
         if ([tree isItemExpanded:item]) [tree collapseItem:item];
         else [tree expandItem:item];
@@ -904,12 +904,19 @@ static const NSEdgeInsets PDFMargins = {9, 18, 9, 18};
     HGBContents *contents = [HGBContents new];
     contents.root = _asset.pdf.outlineRoot;
     __weak HGBWindow *weakSelf = self;
-    contents.openPage = ^(PDFPage *page) {
+    contents.openDestination = ^(PDFDestination *destination) {
         HGBWindow *owner = weakSelf;
+        PDFPage *page = destination.page;
         if (!owner || owner.board || !page.document || page.document != owner.pdfView.document) return;
         NSUInteger index = [page.document indexForPage:page];
+        if (index >= owner.viewer.pages) { NSBeep(); return; }
+        PDFDestination *target = destination.copy;
+        target.zoom = kPDFDestinationUnspecifiedValue;
         [owner->_contents close];
-        [owner goToIndex:index];
+        [owner leaveFindLocation];
+        owner->_viewer = hgb_jump(&owner->_viewer, index, false);
+        [owner.pdfView goToDestination:target];
+        [owner updateControls];
         [owner focusReader];
     };
     _contents = [NSPopover new];
