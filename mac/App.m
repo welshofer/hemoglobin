@@ -8,11 +8,19 @@ static NSMenu *Menu(NSMenu *bar, NSString *title) {
     return menu;
 }
 
-static void Step(NSMenu *menu, NSString *title, unichar key, hgb_Step direction, NSEventModifierFlags flags) {
+static NSMenuItem *Step(NSMenu *menu, NSString *title, unichar key, hgb_Step direction, NSEventModifierFlags flags) {
     NSMenuItem *item = [menu addItemWithTitle:title action:@selector(navigate:)
                                keyEquivalent:[NSString stringWithCharacters:&key length:1]];
     item.keyEquivalentModifierMask = flags;
     item.tag = direction;
+    return item;
+}
+
+static void FileStep(NSMenu *menu, NSString *title, unichar arrow, unichar pageKey, hgb_Step direction) {
+    Step(menu, title, arrow, direction, NSEventModifierFlagOption);
+    NSMenuItem *alias = Step(menu, title, pageKey, direction, NSEventModifierFlagOption);
+    alias.hidden = YES;
+    alias.allowsKeyEquivalentWhenHidden = YES;
 }
 
 @implementation HGBApp {
@@ -96,8 +104,8 @@ static void Step(NSMenu *menu, NSString *title, unichar key, hgb_Step direction,
     Step(go, @"Last", NSEndFunctionKey, hgb_Step_Last, 0);
     [go addItemWithTitle:@"Go to File or Page…" action:@selector(goToNumber:) keyEquivalent:@"l"];
     [go addItem:NSMenuItem.separatorItem];
-    Step(go, @"Previous File", NSLeftArrowFunctionKey, hgb_Step_PreviousFile, NSEventModifierFlagOption);
-    Step(go, @"Next File", NSRightArrowFunctionKey, hgb_Step_NextFile, NSEventModifierFlagOption);
+    FileStep(go, @"Previous File", NSLeftArrowFunctionKey, NSPageUpFunctionKey, hgb_Step_PreviousFile);
+    FileStep(go, @"Next File", NSRightArrowFunctionKey, NSPageDownFunctionKey, hgb_Step_NextFile);
 
     NSMenu *window = Menu(bar, @"Window");
     [window addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
