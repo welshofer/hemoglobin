@@ -551,7 +551,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 #pragma mark - Grid and list
 
 - (void)filterChanged:(id)sender {
-    [self refreshDocuments:_selected];
+    [self refreshDocuments:_selected filterOnly:YES];
 }
 
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)editor doCommandBySelector:(SEL)command {
@@ -594,23 +594,29 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 }
 
 - (void)refreshDocuments:(NSUInteger)index {
+    [self refreshDocuments:index filterOnly:NO];
+}
+
+- (void)refreshDocuments:(NSUInteger)index filterOnly:(BOOL)filterOnly {
     NSString *query = [_filterField.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if (!_sorted && _sortOrder != HGBOriginalOrder) {
         _sorted = [_files sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
             return [self compareFile:a with:b];
         }];
     }
-    _results = _sorted ?: _files;
+    NSArray<NSURL *> *results = _sorted ?: _files;
     if (query.length) {
         NSMutableArray *matches = [NSMutableArray array];
-        for (NSURL *file in _results) {
+        for (NSURL *file in results) {
             HGBPaperInfo *info = _info[file];
             if ([file.lastPathComponent localizedStandardContainsString:query] ||
                 [info.title localizedStandardContainsString:query] ||
                 [info.author localizedStandardContainsString:query]) [matches addObject:file];
         }
-        _results = matches;
+        results = matches;
     }
+    if (filterOnly && [_results isEqualToArray:results]) return;
+    _results = results;
     _heading.stringValue = _results.count ? _groups[_group].name : @"No matches";
     _heading.toolTip = _groups[_group].name;
     _syncing = YES;
