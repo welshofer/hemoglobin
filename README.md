@@ -133,7 +133,8 @@ File shortcuts still navigate the entire active category.
 Changing the category keeps the current PDF, page and zoom if it still matches.
 Otherwise the reader opens the first result. **Option–Left/Right** moves
 between files in the active category. **Option–Command–S** hides or restores
-both browsing panes. A PDF's Contact Sheet stays in the reader pane.
+both browsing panes. Hidden panes drop cover images and pause cover requests
+without interrupting topic indexing. A PDF's Contact Sheet stays in the reader pane.
 
 All PDFs are browsable while topics are built locally in the background.
 Hemoglobin uses PDF keywords, subjects, arXiv stamps, titles and recurring

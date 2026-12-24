@@ -1247,12 +1247,30 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
             @"reading the selected list item");
     CheckBrowserSelection(reader);
     CGFloat readingWidth = NSWidth(reader.pdfView.frame);
+    NSCollectionView *documents = browser.documents;
+    NSIndexPath *path = documents.selectionIndexPaths.anyObject;
+    NSCollectionViewItem *cover = [documents itemAtIndexPath:path];
+    [documents.delegate collectionView:documents willDisplayItem:cover forRepresentedObjectAtIndexPath:path];
+    NSOperation *request = [cover valueForKey:@"request"];
+    Check(request != nil, @"No folder cover request");
+    [request waitUntilFinished];
+    [documents.delegate collectionView:documents didEndDisplayingItem:cover forRepresentedObjectAtIndexPath:path];
+    __block BOOL drained = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{ drained = YES; });
+    WaitFor(^BOOL{ return drained; }, @"late folder cover");
+    Check(!cover.imageView.image && ![cover valueForKey:@"request"] && [cover.representedObject isEqual:browser.files[1]],
+          @"A late cover repopulated a retired cell with the same URL");
+    [documents.delegate collectionView:documents willDisplayItem:cover forRepresentedObjectAtIndexPath:path];
+    ticket = reader.viewer.ticket;
     InvokeTool(reader, @"Sidebar");
     [reader.window layoutIfNeeded];
+    Check(!cover.imageView.image && ![cover valueForKey:@"request"], @"Collapsed browser kept a cover alive");
     Check(!browser.browserVisible && !reader.pdfView.hidden && NSWidth(reader.pdfView.frame) > readingWidth + 200,
           @"Hiding the folder did not expand the PDF");
     InvokeTool(reader, @"Sidebar");
     Check(browser.browserVisible && reader.viewer.file == 1, @"Showing the folder moved the selection");
+    WaitFor(^BOOL{ return [documents itemAtIndexPath:path].imageView.image.size.height > 40; }, @"restored folder cover");
+    Check(reader.viewer.ticket == ticket, @"Restoring a cover reopened the document");
     [reader.window layoutIfNeeded];
     [browser.splitView adjustSubviews];
     CGFloat divider = NSMinX(browser.splitView.arrangedSubviews[2].frame);
