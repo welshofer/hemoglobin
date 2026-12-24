@@ -973,6 +973,14 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
         InfoRow(grid, @"Title", metadata[PDFDocumentTitleAttribute]);
         InfoRow(grid, @"Author", metadata[PDFDocumentAuthorAttribute]);
         InfoRow(grid, @"Pages", @(_asset.pages).stringValue);
+        NSUInteger index = self.position.index;
+        PDFPage *page = [pdf pageAtIndex:index];
+        if (page) {
+            NSSize size = HGBPDFCropSize(page);
+            InfoRow(grid, [NSString stringWithFormat:@"Page %lu", index + 1],
+                    [NSString stringWithFormat:@"%g × %g pt", size.width, size.height]);
+            InfoRow(grid, @"Rotation", [NSString stringWithFormat:@"%ld°", (long)page.rotation]);
+        }
         InfoRow(grid, @"Copy text", pdf.allowsCopying ? @"Allowed" : @"Restricted");
         InfoRow(grid, @"Printing", pdf.allowsPrinting ? @"Allowed" : @"Restricted");
     } else {
