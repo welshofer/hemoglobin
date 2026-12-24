@@ -59,3 +59,19 @@ test "two-up navigation advances whole spreads and retains an unpaired last page
     right.pdf_mode = .Single
     assert right.page == 1 && step(right, .Previous).page == 0
 }
+
+test "a separate PDF cover shifts spreads but not file or single-page steps" {
+    let book = Viewer { files: 2, kind: .Pdf, pages: 5, pdf_mode: .TwoPages, separate_cover: true }
+    assert spread(position(book, false), .TwoPages).end == 1
+    let pair = step(book, .Next)
+    assert pair.page == 1 && step(pair, .Previous).page == 0
+    let right = jump(pair, 2, false)
+    let last = step(right, .Next)
+    assert last.page == 3 && step(last, .Next) == last
+    assert step(last, .Previous) == pair
+    let even = Viewer { pages: 6, ..last }
+    assert step(even, .Next).page == 5 && step(step(even, .Last), .Previous).page == 3
+    assert step(Viewer { pdf_mode: .Single, ..pair }, .Next).page == 2
+    let file = step(right, .NextFile)
+    assert file.file == 1 && file.separate_cover && !position(file, true).separate_cover
+}

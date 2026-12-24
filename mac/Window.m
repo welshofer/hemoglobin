@@ -35,13 +35,14 @@ static NSImage *Symbol(NSString *name, NSString *label) {
 // Show the entire spread at rest; edit just the selected page or file number.
 @interface HGBPositionFormatter : HGBIntegerFormatter
 @property (nonatomic) hgb_Mode mode;
+@property (nonatomic) BOOL separateCover;
 @end
 
 @implementation HGBPositionFormatter
 - (NSString *)stringForObjectValue:(id)value {
     uint64_t number = [value longLongValue];
     if (!number || number > self.count) return @"—";
-    hgb_Position pos = {number - 1, self.count};
+    hgb_Position pos = {number - 1, self.count, _separateCover};
     hgb_Span span = hgb_spread(&pos, _mode);
     if (span.end - span.start == 2)
         return [NSString stringWithFormat:@"%llu–%llu of %llu", span.start + 1, span.end, self.count];
@@ -578,7 +579,6 @@ static const NSEdgeInsets PDFMargins = {9, 18, 9, 18};
         _pdfView = [[HGBPDFView alloc] initWithFrame:_body.bounds];
         _pdfView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         _pdfView.delegate = self;
-        _pdfView.displaysAsBook = NO;
         _pdfView.displaysPageBreaks = YES;
         _pdfView.pageBreakMargins = PDFMargins;
         _pdfView.backgroundColor = NSColor.underPageBackgroundColor;
@@ -600,6 +600,7 @@ static const NSEdgeInsets PDFMargins = {9, 18, 9, 18};
     _viewer.pdf_mode = mode;
     _viewer.page = index;
     _pdfView.hidden = NO;
+    _pdfView.displaysAsBook = mode == hgb_Mode_TwoPages && _viewer.separate_cover;
     _pdfView.displayMode = mode == hgb_Mode_TwoPages ? kPDFDisplayTwoUp :
         (mode == hgb_Mode_Single ? kPDFDisplaySinglePage : kPDFDisplaySinglePageContinuous);
     _pdfView.autoScales = zoom == 0;
@@ -608,6 +609,13 @@ static const NSEdgeInsets PDFMargins = {9, 18, 9, 18};
     if (index == 0) [self revealPDFStart];
     _changingMode = NO;
     if (!_browser.hasBrowserFocus) [self.window makeFirstResponder:_pdfView];
+}
+
+- (IBAction)toggleCover:(id)sender {
+    if (![self enabled:@selector(toggleCover:) tag:0]) return;
+    _viewer.separate_cover = !_viewer.separate_cover;
+    [self displayPDFMode:_viewer.pdf_mode index:_viewer.page zoom:self.fitting ? 0 : self.zoom];
+    [self updateControls];
 }
 
 - (IBAction)togglePageBreaks:(id)sender {
@@ -1374,6 +1382,8 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 - (void)applyPercent:(NSMenuItem *)sender { [self zoomTo:sender.tag / 100.0]; }
 
 - (BOOL)enabled:(SEL)action tag:(NSInteger)tag {
+    if (action == @selector(toggleCover:))
+        return _asset.pdf && self.mode == hgb_Mode_TwoPages && !_position.currentEditor;
     if (action == @selector(togglePageBreaks:)) return !_board && _asset.pdf;
     if (action == @selector(openSeparately:))
         return _asset && (_browser || _files.count > 1) && self.fileIndex < _files.count && !self.window.attachedSheet;
@@ -1420,6 +1430,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(toggleCover:)) item.state = _asset.pdf && _viewer.separate_cover;
     if (item.action == @selector(togglePageBreaks:)) item.state = _asset.pdf && _pdfView.displaysPageBreaks;
     if (item.action == @selector(toggleMatchCase:)) {
         item.state = _matchCase;
@@ -1585,10 +1596,12 @@ static NSToolbarItemGroup *ToolbarPair(NSString *identifier, NSString *label, NS
         HGBPositionFormatter *formatter = _position.formatter;
         // NSCell caches formatted values. The number can stay at 1 while its
         // meaning changes from file to page, or from a single page to a spread.
-        if (!formatter || formatter.count != pos.count || formatter.mode != self.mode) {
+        if (!formatter || formatter.count != pos.count || formatter.mode != self.mode ||
+            formatter.separateCover != pos.separate_cover) {
             formatter = [HGBPositionFormatter new];
             formatter.count = pos.count;
             formatter.mode = self.mode;
+            formatter.separateCover = pos.separate_cover;
             _position.formatter = formatter;
             NSString *widest = pos.count > 1 ? [NSString stringWithFormat:@"%llu–%llu of %llu",
                 pos.count - 1, pos.count, pos.count] : @"1 of 1";

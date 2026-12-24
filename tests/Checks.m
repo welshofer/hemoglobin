@@ -533,6 +533,22 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     WaitFor(^BOOL{ return pdf.pdfView.visiblePages.count == 2; }, @"second page of the first pair");
     if (snapshots) Snapshot(pdf, [dir URLByAppendingPathComponent:@"Two.png"], YES);
     Check(pdf.viewer.page == 1, @"Switching to a spread lost its right-hand page");
+    Choose(pdf, @"Show Cover Page Separately");
+    NSTextField *position = (NSTextField *)Tool(pdf, @"Position").view;
+    Check(pdf.pdfView.displaysAsBook && pdf.viewer.page == 1 && [position.stringValue isEqual:@"2–3 of 1000"],
+          @"Switching to a book lost the selected page or used the old pair");
+    [pdf navigate:Command(hgb_Step_Previous)];
+    WaitFor(^BOOL{ return pdf.pdfView.visiblePages.count == 1 &&
+        pdf.pdfView.visiblePages.firstObject == [pdf.pdfView.document pageAtIndex:0]; }, @"separate cover");
+    Check([position.stringValue isEqual:@"1 of 1000"], @"The cover was labeled as a pair");
+    [pdf navigate:Command(hgb_Step_Next)];
+    WaitFor(^BOOL{ return [pdf.pdfView.visiblePages containsObject:[pdf.pdfView.document pageAtIndex:2]]; },
+            @"first book spread");
+    Check(pdf.viewer.page == 1 && [position.stringValue isEqual:@"2–3 of 1000"], @"Skipped the first book spread");
+    Choose(pdf, @"Show Cover Page Separately");
+    Check(!pdf.pdfView.displaysAsBook && pdf.viewer.page == 1 && [position.stringValue isEqual:@"1–2 of 1000"],
+          @"Switching off book layout moved the selected page");
+    CheckLayout(pdf, 2);
     Choose(pdf, @"Single Page");
     CheckLayout(pdf, 0);
     Check(pdf.pdfView.currentPage == [pdf.pdfView.document pageAtIndex:1], @"Single page lost its location");

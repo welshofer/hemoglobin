@@ -29,6 +29,7 @@ pub struct Viewer {
     pub page: u64 = 0
     pub kind: Kind = .Empty
     pub pdf_mode: Mode = .Continuous
+    pub separate_cover: bool = false
 }
 
 @repr(C)
@@ -36,6 +37,7 @@ pub struct Viewer {
 pub struct Position {
     pub index: u64
     pub count: u64
+    pub separate_cover: bool = false
 }
 
 @repr(C)
@@ -51,6 +53,7 @@ pub fn open(previous: Viewer, files: u64) -> Viewer {
         ticket: previous.ticket.wrapping_add(1)
         files
         pdf_mode: previous.pdf_mode
+        separate_cover: previous.separate_cover
         kind: if files == 0 { .Empty } else { .Loading }
     }
 }
@@ -69,7 +72,7 @@ pub fn finish(s: Viewer, ticket: u64, kind: Kind, pages: u64) -> Viewer {
 @export("hgb_position")
 pub fn position(s: Viewer, files_only: bool) -> Position {
     if !files_only && s.kind == .Pdf {
-        Position { index: s.page, count: s.pages }
+        Position { index: s.page, count: s.pages, separate_cover: s.separate_cover }
     } else {
         Position { index: s.file, count: s.files }
     }
@@ -101,7 +104,9 @@ pub fn filter_files(s: Viewer, files: u64, index: u64, same_document: bool) -> V
 pub fn spread(pos: Position, mode: Mode) -> Span {
     if pos.index >= pos.count { return Span {} }
     let width: u64 = if mode == .TwoPages { 2 } else { 1 }
-    let start = pos.index - pos.index % width
+    let offset: u64 = if mode == .TwoPages && pos.separate_cover { 1 } else { 0 }
+    if pos.index < offset { return Span { end: 1 } }
+    let start = pos.index - (pos.index - offset) % width
     Span { start, end: start + std.num.min(width, pos.count - start) }
 }
 
@@ -113,7 +118,7 @@ pub fn advance(pos: Position, mode: Mode, direction: Step) -> u64 {
         .First => 0,
         .Last => pos.count - 1,
         .Previous | .PreviousFile => if group.start == 0 { pos.index } else {
-            spread(Position { index: group.start - 1, count: pos.count }, mode).start
+            spread(Position { index: group.start - 1, ..pos }, mode).start
         },
         .Next | .NextFile => if group.end < pos.count { group.end } else { pos.index },
     }
