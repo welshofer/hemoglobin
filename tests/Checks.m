@@ -654,7 +654,24 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     Check(pdf.viewer.page == 7 && !pdf.board, @"Escape did not restore the original selection");
     Choose(pdf, @"Single Page");
     PDFPage *page = [pdf.pdfView.document pageAtIndex:7];
+    NSMenuItem *reveal = [[NSApp.mainMenu itemWithTitle:@"Edit"].submenu itemWithTitle:@"Jump to Selection"];
+    [pdf.pdfView clearSelection];
+    Check([reveal.keyEquivalent isEqual:@"j"] && ![(id<NSMenuItemValidation>)pdf validateMenuItem:reveal],
+          @"Jump to Selection should require selected PDF text");
+    Choose(pdf, @"Actual Size");
+    pdf.pdfView.scaleFactor = 2;
+    [pdf.pdfView goToRect:NSMakeRect(40, 30, 20, 20) onPage:page];
     pdf.pdfView.currentSelection = [page selectionForRange:[page.string rangeOfString:@"terrain"]];
+    NSRect selection = [pdf.pdfView.currentSelection boundsForPage:page];
+    BOOL (^textVisible)(void) = ^BOOL{
+        return NSIntersectsRect(pdf.pdfView.visibleRect, [pdf.pdfView convertRect:selection fromPage:page]);
+    };
+    Check(!textVisible(), @"Selection must start offscreen");
+    FindCommand(pdf, @"Jump to Selection");
+    WaitFor(textVisible, @"revealing selected PDF text");
+    Check(pdf.pdfView.scaleFactor == 2 && [pdf.pdfView.currentSelection.string isEqual:@"terrain"],
+          @"Jump to Selection changed zoom or text");
+    Choose(pdf, @"Zoom to Fit");
     double fit = pdf.pdfView.scaleFactor;
     Choose(pdf, @"Zoom to Selection");
     Check(pdf.pdfView.scaleFactor > fit, @"Zoom to Selection did not enlarge the selected text");

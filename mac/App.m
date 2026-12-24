@@ -62,6 +62,7 @@ static void FileStep(NSMenu *menu, NSString *title, unichar arrow, unichar pageK
     [edit addItem:NSMenuItem.separatorItem];
     [edit addItemWithTitle:@"Find…" action:@selector(findInPDF:) keyEquivalent:@"f"];
     [edit addItemWithTitle:@"Use Selection for Find" action:@selector(findPDFSelection:) keyEquivalent:@"e"];
+    [edit addItemWithTitle:@"Jump to Selection" action:@selector(revealPDFSelection:) keyEquivalent:@"j"];
     [edit addItemWithTitle:@"Filter Documents…" action:@selector(filterDocuments:) keyEquivalent:@"f"]
         .keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
     [edit addItemWithTitle:@"Find Next" action:@selector(findMatch:) keyEquivalent:@"g"];
