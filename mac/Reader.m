@@ -96,6 +96,7 @@ NSSize HGBPDFCropSize(PDFPage *page) {
 
 @implementation HGBAsset {
     NSDate *_modified;
+    NSNumber *_device, *_fileNumber;
 }
 
 - (void)dealloc {
@@ -119,7 +120,9 @@ NSSize HGBPDFCropSize(PDFPage *page) {
 }
 
 - (BOOL)matches:(NSDictionary *)attributes {
-    return _bytes == attributes.fileSize && [_modified isEqual:attributes.fileModificationDate];
+    return [_device isEqual:attributes[NSFileSystemNumber]] &&
+        [_fileNumber isEqual:attributes[NSFileSystemFileNumber]] &&
+        _bytes == attributes.fileSize && [_modified isEqual:attributes.fileModificationDate];
 }
 
 - (CGImageRef)renderSVG:(NSURL *)url target:(HGBTarget)target thumbnail:(BOOL)thumb CF_RETURNS_RETAINED {
@@ -166,6 +169,8 @@ NSSize HGBPDFCropSize(PDFPage *page) {
            mode:(HGBRead)mode error:(NSError **)error {
     _bytes = attributes.fileSize;
     _modified = attributes.fileModificationDate;
+    _device = attributes[NSFileSystemNumber];
+    _fileNumber = attributes[NSFileSystemFileNumber];
     _format = url.pathExtension.uppercaseString;
     if ([_format isEqualToString:@"PDF"]) {
         _pdf = [[PDFDocument alloc] initWithURL:url];
