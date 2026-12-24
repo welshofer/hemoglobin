@@ -1093,7 +1093,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
     if (!_findField || !_asset.pdf.allowsCopying || _board) return;
     [self queryChanged:_findField];
     [self cancelSearch];
-    if (!_query.length) return;
+    if (!_findSteps.enabled) return;
     if (!_findQueue) {
         _findQueue = [NSOperationQueue new];
         _findQueue.maxConcurrentOperationCount = 1;
@@ -1135,10 +1135,13 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
             HGBWindow *owner = weakSelf;
             if (!owner || owner->_search != task || task.cancelled) return;
             [owner clearMatch];
-            owner->_searchDocument = readable ? document : nil;
+            owner->_search = nil;
+            owner->_searchDocument = nil;
             if (!readable || index >= owner.viewer.pages) {
                 owner.findStatus.stringValue = @"Unavailable";
             } else if (hit.location == NSNotFound) {
+                // Both directions wrap: no match means the entire document has been searched.
+                owner->_findSteps.enabled = NO;
                 owner.findStatus.stringValue = @"No results";
             } else {
                 PDFPage *page = [owner.pdfView.document pageAtIndex:index];
@@ -1147,6 +1150,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
                     owner.findStatus.stringValue = @"Unavailable";
                     return;
                 }
+                owner->_searchDocument = document;
                 owner->_matchPage = index;
                 owner->_matchRange = hit;
                 [owner goToIndex:index];
@@ -1219,7 +1223,9 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
         return !_board && _asset.pdf && !_position.currentEditor && !_findField.currentEditor &&
             (tag ? _pdfView.canGoForward : _pdfView.canGoBack);
     if (action == @selector(findInPDF:)) return !_board && _asset.pdf.allowsCopying;
-    if (action == @selector(findMatch:)) return !_board && _asset.pdf.allowsCopying && _findField.stringValue.length;
+    if (action == @selector(findMatch:))
+        return !_board && _asset.pdf.allowsCopying && _findField.stringValue.length &&
+            (_findSteps.enabled || ![_query isEqual:_findField.stringValue]);
     if (action == @selector(navigate:)) {
         if ([self movesBoard:(hgb_Step)tag]) return [self boardDestination:(hgb_Step)tag] != _board.position.index;
         hgb_Viewer next = hgb_step(&_viewer, (hgb_Step)tag);

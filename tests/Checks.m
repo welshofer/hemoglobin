@@ -386,23 +386,32 @@ static void CheckFind(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     [editor insertText:@"TERRAIN" replacementRange:editor.selectedRange];
     WaitFor(^BOOL{ return [pdf.findStatus.stringValue isEqual:@"Page 1"]; }, @"first text match");
     Check([pdf.pdfView.currentSelection.string isEqual:@"terrain"], @"Find did not select the matched text");
-    PDFDocument *search = [pdf valueForKey:@"searchDocument"];
-    Check(search && search != pdf.pdfView.document, @"Search must not share the main reader's PDF");
-    FindCommand(pdf, @"Find Next");
-    WaitFor(^BOOL{ return pdf.viewer.page == 1 && [pdf.findStatus.stringValue isEqual:@"Page 2"]; }, @"next text match");
-    Check([pdf valueForKey:@"searchDocument"] == search, @"Find Next reopened the same file");
-    if (snapshots) {
-        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.6]];
-        Snapshot(pdf, [dir URLByAppendingPathComponent:@"Find.png"], YES);
+    __weak PDFDocument *search;
+    @autoreleasepool {
+        search = [pdf valueForKey:@"searchDocument"];
+        Check(search && search != pdf.pdfView.document, @"Search must not share the main reader's PDF");
+        FindCommand(pdf, @"Find Next");
+        WaitFor(^BOOL{ return pdf.viewer.page == 1 && [pdf.findStatus.stringValue isEqual:@"Page 2"]; }, @"next text match");
+        Check(search && [pdf valueForKey:@"searchDocument"] == search, @"Find Next reopened the same file");
+        if (snapshots) {
+            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.6]];
+            Snapshot(pdf, [dir URLByAppendingPathComponent:@"Find.png"], YES);
+        }
+        FindCommand(pdf, @"Find Previous");
+        WaitFor(^BOOL{ return pdf.viewer.page == 0 && [pdf.findStatus.stringValue isEqual:@"Page 1"]; }, @"previous text match");
+        FindCommand(pdf, @"Find Previous");
+        WaitFor(^BOOL{ return pdf.viewer.page == 999; }, @"backwards wrap");
+        pdf.findField.stringValue = @"no such string in this book";
+        FindCommand(pdf, @"Find Next");
+        WaitFor(^BOOL{ return [pdf.findStatus.stringValue isEqual:@"No results"]; }, @"search miss");
     }
-    FindCommand(pdf, @"Find Previous");
-    WaitFor(^BOOL{ return pdf.viewer.page == 0 && [pdf.findStatus.stringValue isEqual:@"Page 1"]; }, @"previous text match");
-    FindCommand(pdf, @"Find Previous");
-    WaitFor(^BOOL{ return pdf.viewer.page == 999; }, @"backwards wrap");
-    pdf.findField.stringValue = @"no such string in this book";
-    FindCommand(pdf, @"Find Next");
-    WaitFor(^BOOL{ return [pdf.findStatus.stringValue isEqual:@"No results"]; }, @"search miss");
     Check(!pdf.pdfView.currentSelection.string.length, @"A miss kept the previous match highlighted");
+    WaitFor(^BOOL{ return !search; }, @"release of exhausted search document");
+    NSMenuItem *next = [[NSApp.mainMenu itemWithTitle:@"Edit"].submenu itemWithTitle:@"Find Next"];
+    Check(![(id<NSMenuItemValidation>)pdf validateMenuItem:next], @"Find Next enabled for an exhausted query");
+    [pdf findMatch:next];
+    Check([pdf.findStatus.stringValue isEqual:@"No results"] && ![pdf valueForKey:@"search"],
+          @"The same failed query restarted a full scan");
     pdf.findField.stringValue = @"";
     [pdf.findField sendAction:pdf.findField.action to:pdf.findField.target];
     Check(![pdf valueForKey:@"searchDocument"], @"An empty query kept a second PDF open");
