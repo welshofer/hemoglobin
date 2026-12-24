@@ -784,6 +784,16 @@ static void CheckBrowserSelection(HGBWindow *reader) {
     Check(marked == 1, @"Selected document was not visible");
 }
 
+static NSMenuItem *FileShortcut(unichar key) {
+    NSString *symbol = [NSString stringWithCharacters:&key length:1];
+    for (NSMenuItem *item in [NSApp.mainMenu itemWithTitle:@"Go"].submenu.itemArray) {
+        if ([item.keyEquivalent isEqual:symbol] && item.keyEquivalentModifierMask == NSEventModifierFlagOption &&
+            (!item.hidden || item.allowsKeyEquivalentWhenHidden)) return item;
+    }
+    Check(NO, @"Missing Option-Page document shortcut");
+    return nil;
+}
+
 static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSURL *folder = [dir URLByAppendingPathComponent:@"Field Library" isDirectory:YES];
@@ -825,13 +835,18 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     [reader fit:nil];
     if (snapshots) Snapshot(reader, [dir URLByAppendingPathComponent:@"Topic.png"], YES);
     FindCommand(reader, @"Find…");
+    NSMenuItem *nextFile = FileShortcut(NSPageDownFunctionKey);
+    NSMenuItem *previousFile = FileShortcut(NSPageUpFunctionKey);
+    Check(![(id<NSMenuItemValidation>)reader validateMenuItem:nextFile], @"File shortcut stole a Find editing key");
     reader.findField.stringValue = @"terrain";
     FindCommand(reader, @"Find Next");
     ClickDocument(browser, 1);
     WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 1; }, @"click on filtered cover");
     Check(!reader.findField && !reader.pdfView.currentSelection.string.length && reader.viewer.page == 0,
           @"A pending query followed the old document into the new one");
-    [reader navigate:Command(hgb_Step_PreviousFile)];
+    Check(![(id<NSMenuItemValidation>)reader validateMenuItem:nextFile] &&
+          [(id<NSMenuItemValidation>)reader validateMenuItem:previousFile] &&
+          [NSApp sendAction:previousFile.action to:reader from:previousFile], @"Option-Page Up failed at filter end");
     WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 0; }, @"previous filtered PDF");
     [reader navigate:Command(hgb_Step_Next)];
     ticket = reader.viewer.ticket;
@@ -839,7 +854,9 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     [browser.presentation sendAction:browser.presentation.action to:browser.presentation.target];
     Check(reader.viewer.ticket == ticket && reader.viewer.page == 1 && [browser.documents numberOfItemsInSection:0] == 2,
           @"List view lost the selection or filter");
-    [reader navigate:Command(hgb_Step_NextFile)];
+    Check(![(id<NSMenuItemValidation>)reader validateMenuItem:previousFile] &&
+          [(id<NSMenuItemValidation>)reader validateMenuItem:nextFile] &&
+          [NSApp sendAction:nextFile.action to:reader from:nextFile], @"Option-Page Down failed at filter start");
     WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 1; }, @"next filtered PDF");
     Check([reader.window.title containsString:titles[2]] && browser.documents.selectionIndexPaths.anyObject.item == 1,
           @"File navigation escaped the filter or missed the selection");

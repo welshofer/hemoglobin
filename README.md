@@ -139,7 +139,7 @@ Photo-only folders and direct selections of files use the original gallery.
 | --- | --- |
 | Open files or folders / new window | ⌘O / ⌘N |
 | Previous / next image or PDF page | ← / → |
-| Previous / next file, even inside a PDF | ⌥← / ⌥→ |
+| Previous / next file, even inside a PDF | ⌥← / ⌥→ or ⌥Page Up / ⌥Page Down |
 | First / last file or page | Home / End |
 | Jump to a file or page by number | ⌘L |
 | Find in PDF / next match / previous match | ⌘F / ⌘G / ⇧⌘G |
