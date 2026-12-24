@@ -234,6 +234,9 @@ unavailable in Contact Sheet or if the PDF disallows text extraction.
 Click the zoom percentage to choose a preset, enter a whole percentage with
 **Custom Zoom…**, or choose **Zoom to Fit**. **Fit**
 beside the percentage means the scale follows the window as you resize it.
+**Zoom to Width** sets a fixed scale for a single photo or a PDF in Single
+or Continuous. It includes PDF page spacing. Scroll vertically to read,
+then choose **Zoom to Fit** to resume automatic sizing.
 The same presets are available under **View → Zoom Levels**.
 
 For an image collection, continuous and paired modes arrange the files; PDFs

@@ -37,6 +37,7 @@
 - (IBAction)zoomIn:(id)sender;
 - (IBAction)zoomOut:(id)sender;
 - (IBAction)fit:(id)sender;
+- (IBAction)zoomToWidth:(id)sender;
 - (IBAction)actualSize:(id)sender;
 - (IBAction)zoomToSelection:(id)sender;
 - (IBAction)rotateImage:(id)sender;

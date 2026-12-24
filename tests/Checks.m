@@ -551,6 +551,27 @@ static CGFloat PageGap(PDFView *view) {
     return fabs(NSMidY(a) - NSMidY(b)) - (NSHeight(a) + NSHeight(b)) / 2;
 }
 
+static void CheckPDFWidth(HGBWindow *pdf) {
+    PDFView *view = pdf.pdfView;
+    PDFPage *front = [view.document pageAtIndex:0];
+    Choose(pdf, @"Actual Size");
+    view.scaleFactor = 4;
+    [view layoutSubtreeIfNeeded];
+    NSView *document = view.documentView;
+    [document scrollPoint:NSMakePoint(NSMaxX(document.bounds), NSMinY(document.visibleRect))];
+    Check(NSMinX([view convertRect:[front boundsForBox:view.displayBox] fromPage:front]) < 0,
+          @"Expected a clipped left edge before Zoom to Width");
+    Choose(pdf, @"Zoom to Width");
+    [view layoutSubtreeIfNeeded];
+    NSRect page = [view convertRect:[front boundsForBox:view.displayBox] fromPage:front];
+    CGFloat width = NSWidth([view convertRect:document.bounds fromView:document]);
+    CGFloat available = NSWidth(document.enclosingScrollView.contentView.frame);
+    Check(!view.autoScales && width <= available && width > available - 2 &&
+          NSMinX(page) >= 0 && NSMaxX(page) <= NSWidth(view.bounds) &&
+          NSHeight(page) > NSHeight(view.bounds) && pdf.viewer.page == 0, @"Width zoom clipped the PDF or left overflow");
+    Choose(pdf, @"Zoom to Fit");
+}
+
 static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     NSMenu *view = [NSApp.mainMenu itemWithTitle:@"View"].submenu;
     NSDictionary *bindings = @{@"Single Page": @"2", @"Two Pages": @"3", @"Continuous Scroll": @"1",
@@ -564,8 +585,10 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     }
     CheckLayout(pdf, 1);
     CheckToolbar(pdf);
+    CheckPDFWidth(pdf);
     ClickLayout(pdf, 0);
     Check(pdf.pdfView.displayMode == kPDFDisplaySinglePage && pdf.pdfView.autoScales, @"Single page must fit");
+    CheckPDFWidth(pdf);
     if (snapshots) Snapshot(pdf, [dir URLByAppendingPathComponent:@"Single.png"], YES);
     [pdf navigate:Command(hgb_Step_Next)];
     NSMenu *go = [NSApp.mainMenu itemWithTitle:@"Go"].submenu;
@@ -1850,6 +1873,11 @@ static void Run(NSURL *dir, BOOL snapshots) {
           image.canvas.target.viewport.w == NSHeight(image.canvas.contentView.bounds) && image.canvas.asset == landscape,
           @"Rotating a fitted image should reuse its pixels and swap the fit dimensions");
     if (snapshots) Snapshot(image, [dir URLByAppendingPathComponent:@"Rotated.png"], YES);
+    NSMenuItem *widthItem = [((NSMenuToolbarItem *)Tool(image, @"Zoom")).menu itemWithTitle:@"Zoom to Width"];
+    Check(widthItem && [NSApp sendAction:widthItem.action to:widthItem.target from:widthItem] &&
+          fabs(NSWidth(raster.frame) - NSWidth(image.canvas.contentView.bounds) + 36) < 1 &&
+          NSHeight(raster.frame) > NSHeight(image.canvas.contentView.bounds), @"Photo width zoom ignored rotation");
+    Choose(image, @"Zoom to Fit");
     Choose(image, @"Rotate Left");
     Check(image.canvas.zoom == landscapeZoom && [originalPhoto isEqualToData:[NSData dataWithContentsOfURL:photo]],
           @"Rotation round trip changed Fit or the original file");

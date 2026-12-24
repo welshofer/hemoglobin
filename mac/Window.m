@@ -1376,6 +1376,25 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 - (IBAction)actualSize:(id)sender { [self zoomTo:1]; }
 - (IBAction)fit:(id)sender { [self zoomTo:0]; }
 
+- (IBAction)zoomToWidth:(id)sender {
+    if (![self enabled:@selector(zoomToWidth:) tag:0]) return;
+    double zoom;
+    if (_asset.pdf) {
+        // PDFKit scales the gutters and padding along with the page. Allow a point for rounding.
+        [_pdfView layoutSubtreeIfNeeded];
+        NSView *document = _pdfView.documentView;
+        CGFloat width = NSWidth(document.bounds);
+        CGFloat available = NSWidth(document.enclosingScrollView.contentView.frame) - 1;
+        zoom = width > 0 ? available / width : 0;
+    } else {
+        NSSize area = _canvas.contentView.bounds.size;
+        hgb_Size viewport = {area.width, area.height};
+        zoom = hgb_width_zoom(_canvas.orientedPixelWidth, &viewport, _canvas.target.density);
+    }
+    if (zoom <= 0) { NSBeep(); return; }
+    [self zoomTo:MIN(self.maximumZoom, MAX(self.minimumZoom, zoom))];
+}
+
 - (IBAction)rotateImage:(id)sender {
     if ([self enabled:@selector(rotateImage:) tag:0]) [_canvas rotateClockwise:[sender tag] == 1];
 }
@@ -1431,6 +1450,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 - (void)applyPercent:(NSMenuItem *)sender { [self zoomTo:sender.tag / 100.0]; }
 
 - (BOOL)enabled:(SEL)action tag:(NSInteger)tag {
+    if (action == @selector(zoomToWidth:)) return _asset && !_board && self.mode != hgb_Mode_TwoPages;
     if (action == @selector(toggleCover:) || action == @selector(toggleRightToLeft:))
         return _asset.pdf && self.mode == hgb_Mode_TwoPages && !_position.currentEditor;
     if (action == @selector(togglePageBreaks:)) return !_board && _asset.pdf;
@@ -1595,6 +1615,7 @@ static NSToolbarItemGroup *ToolbarPair(NSString *identifier, NSString *label, NS
         _scale.toolTip = @"Choose a zoom level or fit to the window";
         NSMenu *menu = [HGBWindow zoomLevels];
         [menu insertItem:NSMenuItem.separatorItem atIndex:0];
+        [menu insertItemWithTitle:@"Zoom to Width" action:@selector(zoomToWidth:) keyEquivalent:@"" atIndex:0];
         [menu insertItemWithTitle:@"Zoom to Fit" action:@selector(fit:) keyEquivalent:@"9" atIndex:0];
         for (NSMenuItem *preset in menu.itemArray) if (!preset.separatorItem) preset.target = self;
         _scale.menu = menu;
