@@ -197,6 +197,8 @@ Turn off **View → Show Page Breaks** to read across PDF page boundaries
 without gaps. Turn it back on to restore the original spacing in that window.
 
 Click the page or file number, or press **⌘L**, to type a destination.
+The number field and Custom Zoom accept decimal digits such as `２５` and
+`٢٥` as well as `25`. Don't include a sign, separator or percent symbol.
 Press **Return** to go there or **Escape** to cancel. In Two Up the field
 shows the spread, but you can enter either page. With the toolbar hidden,
 **⌘L** opens a dialog instead.

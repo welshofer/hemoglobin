@@ -381,9 +381,17 @@ static void CheckToolbar(HGBWindow *window) {
     [window.window makeFirstResponder:window.pdfView];
     Check([field.objectValue integerValue] == (NSInteger)window.viewer.page + 1,
           @"Leaving the page field displayed a page other than the one being read");
-    for (NSString *invalid in @[@"0", @"1.5", @"1001", @"3 pages", @"-5"]) {
+    for (NSString *invalid in @[@"0", @"1.5", @"1001", @"3 pages", @"-5", @"１００１", @"٣٫٥", @"7Ⅳ"]) {
         Check(![field.formatter getObjectValue:NULL forString:invalid errorDescription:nil], @"Invalid page accepted");
     }
+    [window goToNumber:nil];
+    editor = (NSTextView *)field.currentEditor;
+    [editor insertText:@"２５" replacementRange:editor.selectedRange];
+    [editor insertNewline:nil];
+    WaitFor(^BOOL{ return window.viewer.page == 24; }, @"full-width page entry");
+    NSNumber *mixed = nil;
+    Check([field.formatter getObjectValue:&mixed forString:@"1٢" errorDescription:nil] && mixed.integerValue == 12,
+          @"Page entry stopped at a change of decimal script");
     window.window.toolbar.visible = NO;
     [window goToNumber:nil];
     WaitFor(^BOOL{ return [window.window.attachedSheet.firstResponder isKindOfClass:NSTextView.class]; },
@@ -414,6 +422,9 @@ static void CheckToolbar(HGBWindow *window) {
     Check(custom && [NSApp sendAction:custom.action to:custom.target from:custom], @"No custom zoom command");
     WaitFor(^BOOL{ return [window.window.attachedSheet.firstResponder isKindOfClass:NSTextView.class]; }, @"zoom editor");
     editor = (NSTextView *)window.window.attachedSheet.firstResponder;
+    NSNumber *percent = nil;
+    Check([[(NSTextField *)editor.delegate formatter] getObjectValue:&percent forString:@"١٣٧" errorDescription:nil] &&
+          percent.integerValue == 137, @"Custom Zoom rejected Arabic-Indic digits");
     [editor selectAll:nil];
     [editor insertText:@"137" replacementRange:editor.selectedRange];
     [editor insertNewline:nil];
