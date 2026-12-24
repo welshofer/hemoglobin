@@ -156,7 +156,11 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 
 - (void)describe:(NSURL *)url info:(HGBPaperInfo *)info {
     NSString *base = url.lastPathComponent.stringByDeletingPathExtension;
-    self.view.toolTip = info.title ? [NSString stringWithFormat:@"%@\n%@", info.title, url.lastPathComponent] : url.lastPathComponent;
+    NSMutableArray *description = [NSMutableArray array];
+    if (info.title.length) [description addObject:info.title];
+    if (info.author.length) [description addObject:info.author];
+    [description addObject:url.lastPathComponent];
+    self.view.toolTip = [description componentsJoinedByString:@"\n"];
     self.textField.stringValue = info.title ?: base;
     _detail.stringValue = info.detail ?: url.pathExtension.uppercaseString;
     if (!_grid && info.title && ![info.title isEqual:base]) {
@@ -334,7 +338,8 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     _presentation.translatesAutoresizingMaskIntoConstraints = NO;
     _filterField = [NSSearchField new];
     _filterField.placeholderString = @"Filter documents";
-    _filterField.accessibilityLabel = @"Filter by title or filename";
+    _filterField.accessibilityLabel = @"Filter by title, author or filename";
+    _filterField.toolTip = _filterField.accessibilityLabel;
     _filterField.translatesAutoresizingMaskIntoConstraints = NO;
     _filterField.target = self;
     _filterField.action = @selector(filterChanged:);
@@ -599,8 +604,10 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     if (query.length) {
         NSMutableArray *matches = [NSMutableArray array];
         for (NSURL *file in _results) {
+            HGBPaperInfo *info = _info[file];
             if ([file.lastPathComponent localizedStandardContainsString:query] ||
-                [_info[file].title localizedStandardContainsString:query]) [matches addObject:file];
+                [info.title localizedStandardContainsString:query] ||
+                [info.author localizedStandardContainsString:query]) [matches addObject:file];
         }
         _results = matches;
     }
