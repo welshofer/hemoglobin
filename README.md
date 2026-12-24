@@ -89,7 +89,9 @@ the changes but does not keep an undo history. Reopen a collection after
 renaming its files externally.
 
 Both interfaces prefer a usable PDF title and otherwise look for a prominent
-heading on page one. There is no network lookup, AI guess, or OCR. Names are
+heading on page one. A bare arXiv identifier, including an older one like
+`hep-th/9901001v3`, is not a title. There is no network lookup, AI guess,
+or OCR. Names are
 sanitized and shortened to at most 220 UTF-8 bytes, preserving recognized
 arXiv IDs and versions. Hidden files, subfolders, symlinks, undownloaded
 placeholders, locked or unreadable PDFs, uncertain titles and conflicting

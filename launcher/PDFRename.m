@@ -32,6 +32,11 @@ NSString *HGBArXivID(NSString *stem, BOOL *download) {
 
 static NSString *Name(HGBNameMaker maker, NSString *candidate, NSString *identifier) {
     if (![candidate isKindOfClass:NSString.class] || !candidate.length || candidate.length > 4096) return nil;
+    // Older papers can use the archive/number itself as their PDF title.
+    NSString *trimmed = [candidate stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    BOOL identifierOnly;
+    HGBArXivID([trimmed stringByReplacingOccurrencesOfString:@"/" withString:@"-"], &identifierOnly);
+    if (identifierOnly) return nil;
     NSData *title = [candidate.precomposedStringWithCanonicalMapping dataUsingEncoding:NSUTF8StringEncoding];
     NSData *number = [identifier dataUsingEncoding:NSUTF8StringEncoding];
     uint8_t output[NAME_MAX];
