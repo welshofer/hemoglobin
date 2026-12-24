@@ -395,6 +395,24 @@ static void FindCommand(HGBWindow *pdf, NSString *name) {
           [NSApp sendAction:item.action to:pdf from:item], [@"Unavailable: " stringByAppendingString:name]);
 }
 
+static void CheckFindJump(HGBWindow *pdf) {
+    FindCommand(pdf, @"Find Next");
+    // Finish the page scan without letting its main-queue hit run before the user's jump.
+    NSOperationQueue *queue = [pdf valueForKey:@"findQueue"];
+    [queue waitUntilAllOperationsAreFinished];
+    [pdf navigate:Command(hgb_Step_Last)];
+    __block BOOL drained = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{ drained = YES; });
+    WaitFor(^BOOL{ return drained; }, @"queued match after jumping to the end");
+    Check(pdf.viewer.page == 999 && !pdf.findStatus.stringValue.length && !pdf.pdfView.currentSelection &&
+          [pdf.findField.stringValue isEqual:@"TERRAIN"], @"A queued Find result overrode Last");
+    FindCommand(pdf, @"Find Previous");
+    WaitFor(^BOOL{ return [pdf.findStatus.stringValue isEqual:@"Page 1000"]; }, @"searching from the jump destination");
+    [pdf navigate:Command(hgb_Step_First)];
+    FindCommand(pdf, @"Find Next");
+    WaitFor(^BOOL{ return [pdf.findStatus.stringValue isEqual:@"Page 1"]; }, @"leaving the last match cursor");
+}
+
 static void CheckFind(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     Choose(pdf, @"Single Page");
     [pdf actualSize:nil];
@@ -435,6 +453,7 @@ static void CheckFind(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     @autoreleasepool {
         search = [pdf valueForKey:@"searchDocument"];
         Check(search && search != pdf.pdfView.document, @"Search must not share the main reader's PDF");
+        CheckFindJump(pdf);
         FindCommand(pdf, @"Find Next");
         WaitFor(^BOOL{ return pdf.viewer.page == 1 && [pdf.findStatus.stringValue isEqual:@"Page 2"]; }, @"next text match");
         Check(search && [pdf valueForKey:@"searchDocument"] == search, @"Find Next reopened the same file");
