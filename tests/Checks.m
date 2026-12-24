@@ -769,6 +769,21 @@ static void ClickDocument(HGBFolderBrowser *browser, NSUInteger index) {
               NSStringFromPoint(point), [view.window.contentView hitTest:point], view.window.isKeyWindow, view.selectionIndexPaths]);
 }
 
+static void CheckBrowserSelection(HGBWindow *reader) {
+    NSCollectionView *documents = reader.browser.documents;
+    [reader.window layoutIfNeeded];
+    [reader.window displayIfNeeded];
+    [CATransaction flush];
+    NSUInteger marked = 0;
+    for (NSCollectionViewItem *item in documents.visibleItems) {
+        BOOL current = [documents indexPathForItem:item].item == (NSInteger)reader.viewer.file;
+        Check(item.view.accessibilitySelected == current && (item.view.layer.borderWidth > 0) == current,
+              @"A reused cover lost or duplicated the current document marker");
+        if (current) marked++;
+    }
+    Check(marked == 1, @"Selected document was not visible");
+}
+
 static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSURL *folder = [dir URLByAppendingPathComponent:@"Field Library" isDirectory:YES];
@@ -796,6 +811,7 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     WaitFor(^BOOL{ return !browser.indexing; }, @"building automatic topics");
     Check([[reader.pdfView.document pageAtIndex:0].string containsString:titles[0]], @"The first PDF was not displayed");
     WaitFor(^BOOL{ return browser.documents.visibleItems.count > 1; }, @"visible cover grid");
+    CheckBrowserSelection(reader);
     if (snapshots) {
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.25]];
         Snapshot(reader, [dir URLByAppendingPathComponent:@"Folder.png"], YES);
@@ -829,6 +845,7 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
           @"File navigation escaped the filter or missed the selection");
     SelectCategory(browser, @"All PDFs");
     Check(reader.viewer.file == 2 && reader.viewer.files == titles.count, @"All PDFs did not keep the selected document");
+    CheckBrowserSelection(reader);
     if (snapshots) {
         reader.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
@@ -841,6 +858,7 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     ClickDocument(browser, 1);
     WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && [reader.window.title containsString:@"Retreat"]; },
             @"reading the selected list item");
+    CheckBrowserSelection(reader);
     CGFloat readingWidth = NSWidth(reader.pdfView.frame);
     InvokeTool(reader, @"Sidebar");
     [reader.window layoutIfNeeded];

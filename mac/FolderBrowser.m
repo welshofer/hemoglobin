@@ -39,11 +39,71 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     }];
 }
 
+@interface HGBDocuments : NSCollectionView
+@end
+
+@implementation HGBDocuments {
+    NSMutableArray *_keyObservers;
+}
+- (void)refreshSelection {
+    for (NSIndexPath *path in self.selectionIndexPaths) [self itemAtIndexPath:path].view.needsDisplay = YES;
+}
+
+- (BOOL)becomeFirstResponder {
+    BOOL accepted = [super becomeFirstResponder];
+    if (accepted) [self refreshSelection];
+    return accepted;
+}
+
+- (BOOL)resignFirstResponder {
+    BOOL accepted = [super resignFirstResponder];
+    if (accepted) [self refreshSelection];
+    return accepted;
+}
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    for (id token in _keyObservers) [center removeObserver:token];
+    _keyObservers = nil;
+    if (!self.window) return;
+    _keyObservers = [NSMutableArray array];
+    __weak HGBDocuments *weakSelf = self;
+    for (NSString *name in @[NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification]) {
+        [_keyObservers addObject:[center addObserverForName:name object:self.window queue:nil
+            usingBlock:^(NSNotification *note) { [weakSelf refreshSelection]; }]];
+    }
+    [self refreshSelection];
+}
+
+- (void)dealloc {
+    for (id token in _keyObservers) [NSNotificationCenter.defaultCenter removeObserver:token];
+}
+@end
+
 // Cover, text and padding form a single target in either presentation.
 @interface HGBCoverView : NSView
 @property (nonatomic, copy) void (^activate)(void);
 @end
 @implementation HGBCoverView
+- (BOOL)wantsUpdateLayer { return YES; }
+
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    self.needsDisplay = YES;
+}
+
+- (void)updateLayer {
+    NSView *documents = self.enclosingScrollView.documentView;
+    BOOL active = self.window.keyWindow && self.window.firstResponder == documents;
+    NSColor *line = active ? NSColor.controlAccentColor : NSColor.secondaryLabelColor;
+    NSColor *fill = active ? [NSColor.controlAccentColor colorWithAlphaComponent:0.18] :
+                             NSColor.unemphasizedSelectedContentBackgroundColor;
+    self.layer.backgroundColor = self.accessibilitySelected ? fill.CGColor : nil;
+    self.layer.borderColor = line.CGColor;
+    self.layer.borderWidth = self.accessibilitySelected ? (active ? 2.5 : 1) : 0;
+}
+
 - (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }
 - (void)mouseDown:(NSEvent *)event {
     [self.window makeFirstResponder:self.enclosingScrollView.documentView];
@@ -72,7 +132,6 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     self.view.accessibilityRole = NSAccessibilityButtonRole;
     self.view.wantsLayer = YES;
     self.view.layer.cornerRadius = 9;
-    self.view.layer.borderColor = Accent().CGColor;
     NSImageView *image = [NSImageView new];
     image.imageScaling = NSImageScaleProportionallyUpOrDown;
     image.wantsLayer = YES;
@@ -96,8 +155,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 - (void)setSelected:(BOOL)selected {
     [super setSelected:selected];
     self.view.accessibilitySelected = selected;
-    self.view.layer.backgroundColor = selected ? [Accent() colorWithAlphaComponent:0.13].CGColor : nil;
-    self.view.layer.borderWidth = selected ? 1.5 : 0;
+    self.view.needsDisplay = YES;
 }
 
 - (void)describe:(NSURL *)url info:(HGBPaperInfo *)info {
@@ -129,6 +187,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 
 - (void)prepareForReuse {
     [super prepareForReuse];
+    self.selected = NO;
     [_request cancel];
     _request = nil;
     self.imageView.image = nil;
@@ -274,7 +333,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     scroll.autohidesScrollers = YES;
     scroll.drawsBackground = NO;
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
-    _documents = [[NSCollectionView alloc] initWithFrame:scroll.bounds];
+    _documents = [[HGBDocuments alloc] initWithFrame:scroll.bounds];
     _documents.collectionViewLayout = DocumentLayout(YES);
     _documents.backgroundColors = @[NSColor.clearColor];
     _documents.autoresizingMask = NSViewWidthSizable;
