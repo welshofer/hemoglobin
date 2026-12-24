@@ -368,6 +368,44 @@ static void CheckToolbar(HGBWindow *window) {
           @"Fixed and automatic zoom were both selected");
 }
 
+static void FindCommand(HGBWindow *pdf, NSString *name) {
+    NSMenuItem *item = [[NSApp.mainMenu itemWithTitle:@"Edit"].submenu itemWithTitle:name];
+    Check(item && [(id<NSMenuItemValidation>)pdf validateMenuItem:item] &&
+          [NSApp sendAction:item.action to:pdf from:item], [@"Unavailable: " stringByAppendingString:name]);
+}
+
+static void CheckFind(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
+    Choose(pdf, @"Single Page");
+    [pdf actualSize:nil];
+    [pdf navigate:Command(hgb_Step_First)];
+    NSRect original = pdf.pdfView.frame;
+    FindCommand(pdf, @"Find…");
+    Check(pdf.findField.currentEditor && NSHeight(pdf.pdfView.frame) < NSHeight(original), @"Find should have keyboard focus and its own row");
+    Check(NSWidth(pdf.findField.bounds) > 200, @"The Find field collapsed at a normal window size");
+    NSTextView *editor = (NSTextView *)pdf.findField.currentEditor;
+    [editor insertText:@"TERRAIN" replacementRange:editor.selectedRange];
+    WaitFor(^BOOL{ return [pdf.findStatus.stringValue isEqual:@"Page 1"]; }, @"first text match");
+    Check([pdf.pdfView.currentSelection.string isEqual:@"terrain"], @"Find did not select the matched text");
+    FindCommand(pdf, @"Find Next");
+    WaitFor(^BOOL{ return pdf.viewer.page == 1 && [pdf.findStatus.stringValue isEqual:@"Page 2"]; }, @"next text match");
+    if (snapshots) {
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.6]];
+        Snapshot(pdf, [dir URLByAppendingPathComponent:@"Find.png"], YES);
+    }
+    FindCommand(pdf, @"Find Previous");
+    WaitFor(^BOOL{ return pdf.viewer.page == 0 && [pdf.findStatus.stringValue isEqual:@"Page 1"]; }, @"previous text match");
+    FindCommand(pdf, @"Find Previous");
+    WaitFor(^BOOL{ return pdf.viewer.page == 999; }, @"backwards wrap");
+    pdf.findField.stringValue = @"no such string in this book";
+    FindCommand(pdf, @"Find Next");
+    WaitFor(^BOOL{ return [pdf.findStatus.stringValue isEqual:@"No results"]; }, @"search miss");
+    Check(!pdf.pdfView.currentSelection.string.length, @"A miss kept the previous match highlighted");
+    FindCommand(pdf, @"Find…");
+    [(NSTextView *)pdf.findField.currentEditor doCommandBySelector:@selector(cancelOperation:)];
+    Check(!pdf.findField && NSEqualRects(pdf.pdfView.frame, original) && pdf.viewer.page == 999 &&
+          pdf.mode == hgb_Mode_Single && pdf.pdfView.scaleFactor == 1, @"Closing Find changed reading state");
+}
+
 static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     NSMenu *view = [NSApp.mainMenu itemWithTitle:@"View"].submenu;
     NSDictionary *bindings = @{@"Single Page": @"2", @"Two Pages": @"3", @"Continuous Scroll": @"1",
@@ -770,8 +808,13 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
           reader.viewer.page == 1 && !reader.pdfView.autoScales, @"Filtering reopened or reset the current PDF");
     [reader fit:nil];
     if (snapshots) Snapshot(reader, [dir URLByAppendingPathComponent:@"Topic.png"], YES);
+    FindCommand(reader, @"Find…");
+    reader.findField.stringValue = @"terrain";
+    FindCommand(reader, @"Find Next");
     ClickDocument(browser, 1);
     WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 1; }, @"click on filtered cover");
+    Check(!reader.findField && !reader.pdfView.currentSelection.string.length && reader.viewer.page == 0,
+          @"A pending query followed the old document into the new one");
     [reader navigate:Command(hgb_Step_PreviousFile)];
     WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 0; }, @"previous filtered PDF");
     [reader navigate:Command(hgb_Step_Next)];
@@ -1119,6 +1162,7 @@ static void Run(NSURL *dir, BOOL snapshots) {
     Check(!pdf.pdfView.autoScales && pdf.pdfView.scaleFactor == 1, @"PDF actual size failed");
     [pdf fit:nil];
     Check(pdf.pdfView.autoScales, @"PDF fit did not track width");
+    CheckFind(pdf, dir, snapshots);
     [pdf close];
     Check(!blood_last_trap_code(), @"Blood runtime reported a trap");
 }

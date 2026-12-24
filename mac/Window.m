@@ -122,7 +122,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 }
 @end
 
-@interface HGBWindow () <NSWindowDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSTextFieldDelegate,
+@interface HGBWindow () <NSWindowDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSSearchFieldDelegate,
                          NSMenuItemValidation, NSTableViewDataSource,
                          NSTableViewDelegate, PDFViewDelegate>
 @end
@@ -139,6 +139,14 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     NSProgressIndicator *_spinner;
     NSView *_body;
     PDFThumbnailView *_pdfThumbs;
+    NSStackView *_findBar;
+    NSSegmentedControl *_findSteps;
+    NSOperationQueue *_findQueue;
+    NSProgress *_search;
+    PDFSelection *_found;
+    NSString *_query;
+    NSUInteger _matchPage;
+    NSRange _matchRange;
     NSScrollView *_fileScroll;
     NSTableView *_list;
     BOOL _showThumbnails;
@@ -236,6 +244,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
+    [self removeFindBar];
     _viewer = hgb_open(&_viewer, 0);
     [_browser stop];
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
@@ -344,6 +353,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     }
     if (!updated) return;
     BOOL activeMoved = ![_files[_viewer.file] isEqual:updated[_viewer.file]];
+    if (activeMoved) [self removeFindBar];
     _files = updated;
     [_reader cancelPreloads];
     _changingMode = YES;
@@ -364,6 +374,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 }
 
 - (void)readSelection {
+    [self removeFindBar];
     [_position abortEditing];
     [_board removeFromSuperview];
     _board = nil;
@@ -554,6 +565,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     }
     [_position abortEditing];
     if (mode == hgb_Mode_Contact) {
+        [self removeFindBar];
         _returnMode = self.mode;
         _returnIndex = self.position.index;
         _returnZoom = self.fitting ? 0 : self.zoom;
@@ -776,6 +788,17 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 }
 
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)editor doCommandBySelector:(SEL)command {
+    if (control == _findField) {
+        if (command == @selector(cancelOperation:)) {
+            [self dismissFind:nil];
+            return YES;
+        }
+        if (command == @selector(insertNewline:)) {
+            [self searchBackwards:(NSApp.currentEvent.modifierFlags & NSEventModifierFlagShift) != 0];
+            return YES;
+        }
+        return NO;
+    }
     if (control != _position || command != @selector(cancelOperation:)) return NO;
     [_position abortEditing];
     [self focusReader];
@@ -820,6 +843,166 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
         [self goToIndex:field.integerValue - 1];
     }];
 }
+
+#pragma mark - PDF Find
+
+- (IBAction)findInPDF:(id)sender {
+    if (![self enabled:@selector(findInPDF:) tag:0]) return;
+    if (!_findBar) {
+        _findField = [NSSearchField new];
+        _findField.placeholderString = @"Find in PDF";
+        _findField.accessibilityLabel = @"Find in PDF";
+        _findField.delegate = self;
+        _findField.sendsSearchStringImmediately = YES;
+        _findField.target = self;
+        _findField.action = @selector(queryChanged:);
+        _findStatus = Label(@"", 11, NSFontWeightRegular);
+        _findStatus.textColor = NSColor.secondaryLabelColor;
+        [_findStatus.widthAnchor constraintEqualToConstant:86].active = YES;
+        _findSteps = [NSSegmentedControl segmentedControlWithImages:
+            @[Symbol(@"chevron.up", @"Previous match"), Symbol(@"chevron.down", @"Next match")]
+            trackingMode:NSSegmentSwitchTrackingMomentary target:self action:@selector(findMatch:)];
+        [_findSteps setToolTip:@"Find Previous (⇧⌘G)" forSegment:0];
+        [_findSteps setToolTip:@"Find Next (⌘G)" forSegment:1];
+        _findSteps.enabled = NO;
+        NSButton *done = [NSButton buttonWithTitle:@"Done" target:self action:@selector(dismissFind:)];
+        _findBar = [NSStackView stackViewWithViews:@[_findField, _findStatus, _findSteps, done]];
+        _findBar.edgeInsets = NSEdgeInsetsMake(0, 10, 0, 10);
+        _findBar.spacing = 6;
+        _findBar.detachesHiddenViews = NO;
+        _findBar.distribution = NSStackViewDistributionFill;
+        _findBar.translatesAutoresizingMaskIntoConstraints = NO;
+        [_findField setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+        [_findField setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+        [_body addSubview:_findBar];
+        [NSLayoutConstraint activateConstraints:@[
+            [_findBar.leadingAnchor constraintEqualToAnchor:_body.leadingAnchor],
+            [_findBar.trailingAnchor constraintEqualToAnchor:_body.trailingAnchor],
+            [_findBar.topAnchor constraintEqualToAnchor:_body.topAnchor],
+            [_findBar.heightAnchor constraintEqualToConstant:40]
+        ]];
+        _pdfView.frame = NSMakeRect(0, 0, NSWidth(_body.bounds), NSHeight(_body.bounds) - 40);
+        [_body layoutSubtreeIfNeeded];
+    }
+    [self.window makeFirstResponder:_findField];
+    [_findField selectText:nil];
+}
+
+- (void)cancelSearch {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(findMatch:) object:nil];
+    [_search cancel];
+    _search = nil;
+    [_findQueue cancelAllOperations];
+}
+
+- (void)clearMatch {
+    if (_found && _pdfView.currentSelection == _found) [_pdfView clearSelection];
+    _found = nil;
+    _findStatus.stringValue = @"";
+}
+
+- (void)removeFindBar {
+    if (!_findBar) return;
+    [self cancelSearch];
+    [self clearMatch];
+    _query = nil;
+    _findField.delegate = nil;
+    [_findField abortEditing];
+    [_findBar removeFromSuperview];
+    _findBar = nil;
+    _findField = nil;
+    _findSteps = nil;
+    _findStatus = nil;
+    _pdfView.frame = _body.bounds;
+}
+
+- (void)dismissFind:(id)sender {
+    [self removeFindBar];
+    [self focusReader];
+}
+
+- (void)queryChanged:(NSSearchField *)sender {
+    if (sender != _findField || [_query isEqual:sender.stringValue]) return;
+    [self cancelSearch];
+    [self clearMatch];
+    _query = sender.stringValue.copy;
+    _findSteps.enabled = _query.length > 0;
+    if (_query.length) [self performSelector:@selector(findMatch:) withObject:nil afterDelay:0.18];
+}
+
+- (IBAction)findMatch:(id)sender {
+    [self searchBackwards:sender == _findSteps ? _findSteps.selectedSegment == 0 : [sender tag] < 0];
+}
+
+- (void)searchBackwards:(BOOL)backwards {
+    if (!_findField || !_asset.pdf.allowsCopying || _board) return;
+    [self queryChanged:_findField];
+    [self cancelSearch];
+    if (!_query.length) return;
+    if (!_findQueue) {
+        _findQueue = [NSOperationQueue new];
+        _findQueue.maxConcurrentOperationCount = 1;
+        _findQueue.qualityOfService = NSQualityOfServiceUserInitiated;
+    }
+    _findStatus.stringValue = @"Searching…";
+    NSProgress *task = [NSProgress progressWithTotalUnitCount:_viewer.pages];
+    _search = task;
+    NSURL *url = _files[_viewer.file];
+    NSString *query = _query;
+    NSUInteger start = _found ? _matchPage : _viewer.page;
+    NSRange last = _found ? _matchRange : NSMakeRange(NSNotFound, 0);
+    __weak HGBWindow *weakSelf = self;
+    [_findQueue addOperationWithBlock:^{
+        // Search a separate document one page at a time. Keep only the next hit, not a PDFSelection per match.
+        PDFDocument *document = [[PDFDocument alloc] initWithURL:url];
+        NSUInteger count = document.pageCount;
+        NSUInteger index = start;
+        NSRange hit = NSMakeRange(NSNotFound, 0);
+        BOOL readable = document.allowsCopying && start < count;
+        for (NSUInteger step = 0; readable && step < count + (last.location != NSNotFound); step++) {
+            @autoreleasepool {
+                if (task.cancelled) return;
+                index = (start + (backwards ? count - step : step)) % count;
+                NSString *text = [document pageAtIndex:index].string;
+                if (!text.length) continue;
+                NSRange range = NSMakeRange(0, text.length);
+                if (!step && last.location != NSNotFound && NSMaxRange(last) <= text.length) {
+                    range = backwards ? NSMakeRange(0, last.location) :
+                        NSMakeRange(NSMaxRange(last), text.length - NSMaxRange(last));
+                }
+                hit = [text rangeOfString:query options:NSCaseInsensitiveSearch | (backwards ? NSBackwardsSearch : 0)
+                                    range:range];
+                if (hit.location != NSNotFound) break;
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            HGBWindow *owner = weakSelf;
+            if (!owner || owner->_search != task || task.cancelled) return;
+            [owner clearMatch];
+            if (!readable || index >= owner.viewer.pages) {
+                owner.findStatus.stringValue = @"Unavailable";
+            } else if (hit.location == NSNotFound) {
+                owner.findStatus.stringValue = @"No results";
+            } else {
+                PDFPage *page = [owner.pdfView.document pageAtIndex:index];
+                PDFSelection *selection = NSMaxRange(hit) <= page.numberOfCharacters ? [page selectionForRange:hit] : nil;
+                if (!selection.string.length || [selection.string caseInsensitiveCompare:query] != NSOrderedSame) {
+                    owner.findStatus.stringValue = @"Unavailable";
+                    return;
+                }
+                owner->_matchPage = index;
+                owner->_matchRange = hit;
+                [owner goToIndex:index];
+                [owner.pdfView setCurrentSelection:selection animate:YES];
+                owner->_found = owner.pdfView.currentSelection;
+                [owner.pdfView scrollSelectionToVisible:nil];
+                owner.findStatus.stringValue = [NSString stringWithFormat:@"Page %lu", index + 1];
+            }
+        });
+    }];
+}
+
+#pragma mark - Zoom
 
 - (double)zoom {
     if (_board) return _board.zoom;
@@ -873,6 +1056,8 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 - (void)applyPercent:(NSMenuItem *)sender { [self zoomTo:sender.tag / 100.0]; }
 
 - (BOOL)enabled:(SEL)action tag:(NSInteger)tag {
+    if (action == @selector(findInPDF:)) return !_board && _asset.pdf.allowsCopying;
+    if (action == @selector(findMatch:)) return !_board && _asset.pdf.allowsCopying && _findField.stringValue.length;
     if (action == @selector(navigate:)) {
         if ([self movesBoard:(hgb_Step)tag]) return [self boardDestination:(hgb_Step)tag] != _board.position.index;
         hgb_Viewer next = hgb_step(&_viewer, (hgb_Step)tag);
@@ -902,7 +1087,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
         if (item.tag == 1) item.title = _browser ? @"Folder Browser" : @"Thumbnails";
         item.state = (_browser || self.mode != hgb_Mode_Contact) && _showThumbnails == item.tag;
     }
-    if (item.action == @selector(navigate:) && (_position.currentEditor ||
+    if (item.action == @selector(navigate:) && (_position.currentEditor || _findField.currentEditor ||
         (!item.keyEquivalentModifierMask && _browser.hasBrowserFocus))) return NO;
     if (item.action == @selector(applyPercent:))
         item.state = _asset && !self.fitting && fabs(self.zoom * 100 - item.tag) < 0.01;
