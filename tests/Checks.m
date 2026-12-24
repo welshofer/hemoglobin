@@ -1012,7 +1012,8 @@ static void CheckRenames(NSURL *dir, BOOL snapshots) {
 
 static void FieldGuide(NSURL *url, NSString *title, NSString *subject, NSUInteger edition) {
     CGRect box = CGRectMake(0, 0, 612, 792);
-    NSDictionary *info = @{(__bridge id)kCGPDFContextTitle: title, (__bridge id)kCGPDFContextSubject: subject};
+    NSDictionary *info = @{(__bridge id)kCGPDFContextTitle: title, (__bridge id)kCGPDFContextSubject: subject,
+                           (__bridge id)kCGPDFContextAuthor: edition == 9 ? @"A. Rivera" : @"Field Notes Group"};
     CGContextRef ctx = CGPDFContextCreateWithURL((__bridge CFURLRef)url, &box, (__bridge CFDictionaryRef)info);
     Check(ctx != NULL, @"Cannot write folder fixture");
     [NSGraphicsContext saveGraphicsState];
@@ -1164,6 +1165,13 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     [filter insertText:@"nothing matches" replacementRange:filter.selectedRange];
     WaitFor(^BOOL{ return ![browser.documents numberOfItemsInSection:0]; }, @"empty filter");
     Check(reader.viewer.ticket == filterTicket, @"An empty filter discarded the reader");
+    [filter selectAll:nil];
+    [filter insertText:@"RIVERA" replacementRange:filter.selectedRange];
+    WaitFor(^BOOL{ return [browser.documents numberOfItemsInSection:0] == 1 &&
+        browser.documents.visibleItems.count == 1; }, @"filter by PDF author");
+    NSView *match = browser.documents.visibleItems.firstObject.view;
+    Check([match.accessibilityLabel containsString:@"A. Rivera"] && [match.toolTip containsString:@"2410.01234v2.pdf"] &&
+          reader.viewer.ticket == filterTicket, @"Author filter lost metadata, filename or reader");
     [filter selectAll:nil];
     [filter insertText:@"2410.01234" replacementRange:filter.selectedRange];
     WaitFor(^BOOL{ return [browser.documents numberOfItemsInSection:0] == 1; }, @"filter by filename");

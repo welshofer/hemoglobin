@@ -78,6 +78,9 @@ static NSString *Metadata(NSDictionary *attributes, NSString *subject) {
         return self;
     }
     _title = [HGBPaperFilename(pdf, @"", hgb_paper_name, NULL) stringByDeletingPathExtension];
+    NSDictionary *attributes = pdf.documentAttributes;
+    _author = [Prefix(attributes[PDFDocumentAuthorAttribute], 512)
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     _pageCount = pdf.pageCount;
     _detail = _pageCount == 1 ? @"1 page" : [NSString stringWithFormat:@"%lu pages", _pageCount];
     NSMutableString *excerpt = [NSMutableString string];
@@ -92,7 +95,7 @@ static NSString *Metadata(NSDictionary *attributes, NSString *subject) {
     NSString *subject = ArXivSubject(excerpt);
     if (subject) [arxiv addIndex:index];
     NSData *title = [Prefix(_title ?: stem, 512) dataUsingEncoding:NSUTF8StringEncoding];
-    NSData *tags = [Metadata(pdf.documentAttributes, subject) dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *tags = [Metadata(attributes, subject) dataUsingEncoding:NSUTF8StringEncoding];
     NSData *text = [excerpt dataUsingEncoding:NSUTF8StringEncoding];
     uint8_t names[16 * 72];
     // Blood validates bool fields on entry, including those in mutable output slices.
