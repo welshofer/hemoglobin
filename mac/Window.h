@@ -15,6 +15,7 @@
 @property (nonatomic, readonly) BOOL available;
 @property (nonatomic, copy) void (^onClose)(HGBWindow *);
 - (void)openURLs:(NSArray<NSURL *> *)urls;
+- (IBAction)openSeparately:(id)sender;
 - (void)updateFileNames:(NSDictionary<NSString *, NSURL *> *)moves;
 - (IBAction)navigate:(id)sender;
 - (IBAction)visitHistory:(id)sender;

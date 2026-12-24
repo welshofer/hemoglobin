@@ -1143,6 +1143,18 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 1; }, @"next filtered PDF");
     Check([reader.window.title containsString:titles[2]] && browser.documents.selectionIndexPaths.anyObject.item == 1,
           @"File navigation escaped the filter or missed the selection");
+    NSMenuItem *separate = [[NSApp.mainMenu itemWithTitle:@"File"].submenu itemWithTitle:@"Open File in New Window"];
+    ticket = reader.viewer.ticket;
+    Check(separate && [(id<NSMenuItemValidation>)reader validateMenuItem:separate] &&
+          [NSApp sendAction:separate.action to:reader from:separate], @"Cannot open a separate reader");
+    HGBWindow *other = [[(HGBApp *)NSApp.delegate valueForKey:@"windows"] lastObject];
+    WaitFor(^BOOL{ return other.viewer.kind == hgb_Kind_Pdf; }, @"opening the selected paper separately");
+    Check(!other.browser && other.viewer.files == 1 && [other.window.representedURL isEqual:browser.files[1]] &&
+          ![(id<NSMenuItemValidation>)other validateMenuItem:separate], @"New reader opened the wrong file or folder");
+    [other navigate:Command(hgb_Step_Next)];
+    Check(other.viewer.page == 1 && reader.viewer.page == 0 && reader.viewer.ticket == ticket && reader.viewer.file == 1,
+          @"Navigating the new window changed its source");
+    [other close];
     SelectCategory(browser, @"All PDFs");
     Check(reader.viewer.file == 2 && reader.viewer.files == titles.count, @"All PDFs did not keep the selected document");
     CheckBrowserSelection(reader);

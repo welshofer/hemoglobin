@@ -1,4 +1,5 @@
 #import "Window.h"
+#import "App.h"
 #import <QuartzCore/QuartzCore.h>
 
 static NSColor *Ruby(void) {
@@ -357,7 +358,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     if (self.window.toolbar) [self updateToolbarStyle];
 }
 
-- (void)openURLs:(NSArray<NSURL *> *)urls {
+- (void)prepareToOpen:(NSArray<NSURL *> *)urls {
     _available = NO;
     [self clearMessage];
     for (NSURL *url in urls) {
@@ -375,6 +376,10 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     self.window.toolbar = toolbar;
     [self updateControls];
     [_spinner startAnimation:nil];
+}
+
+- (void)openURLs:(NSArray<NSURL *> *)urls {
+    [self prepareToOpen:urls];
     __weak HGBWindow *weakSelf = self;
     uint64_t ticket = _viewer.ticket;
     [_reader collect:urls completion:^(NSArray<NSURL *> *files, NSString *folder, NSError *error) {
@@ -826,6 +831,25 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 }
 
 #pragma mark - Commands
+
+- (IBAction)openSeparately:(id)sender {
+    if (![self enabled:@selector(openSeparately:) tag:0]) return;
+    NSURL *file = _files[self.fileIndex];
+    // Files from an enumerated folder may rely on the user's grant for that folder.
+    NSURL *parent = file.URLByDeletingLastPathComponent;
+    NSURL *scope = nil;
+    for (NSURL *url in _access) {
+        if (![url.path isEqual:parent.path]) continue;
+        if (![url startAccessingSecurityScopedResource]) { NSBeep(); return; }
+        scope = url;
+        break;
+    }
+    HGBWindow *reader = [(HGBApp *)NSApp.delegate makeWindow];
+    if (scope) [reader->_access addObject:scope];
+    [reader prepareToOpen:@[file]];
+    [reader start:@[file] folder:nil error:nil];
+    [reader showWindow:sender];
+}
 
 - (IBAction)showContents:(id)sender {
     if (_contents.shown) { [_contents close]; return; }
@@ -1311,6 +1335,8 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 - (void)applyPercent:(NSMenuItem *)sender { [self zoomTo:sender.tag / 100.0]; }
 
 - (BOOL)enabled:(SEL)action tag:(NSInteger)tag {
+    if (action == @selector(openSeparately:))
+        return _asset && (_browser || _files.count > 1) && self.fileIndex < _files.count && !self.window.attachedSheet;
     if (action == @selector(filterDocuments:)) return _browser != nil;
     if (action == @selector(rotateImage:)) return !_board && _viewer.kind == hgb_Kind_Image;
     if (action == @selector(showContents:)) return !_board && _asset.pdf.outlineRoot.numberOfChildren > 0;

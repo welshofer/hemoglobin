@@ -103,6 +103,8 @@ move failures, and `0` for a completed pass including reported skips.
 Drag items onto the window or press **Command-O**. Each selection opens as a
 collection in one window. Folder contents are sorted in Finder order, skipping
 hidden files and subfolders. Opening a single file does not scan its neighbors.
+In a collection, **File → Open File in New Window** (**⌥⌘O**) opens just
+the current file from the beginning. The two windows navigate independently.
 
 ### PDF folders
 
