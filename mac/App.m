@@ -107,6 +107,8 @@ static void FileStep(NSMenu *menu, NSString *title, unichar arrow, unichar pageK
     Step(go, @"First", NSHomeFunctionKey, hgb_Step_First, 0);
     Step(go, @"Last", NSEndFunctionKey, hgb_Step_Last, 0);
     [go addItemWithTitle:@"Go to File or Page…" action:@selector(goToNumber:) keyEquivalent:@"l"];
+    [go addItemWithTitle:@"Table of Contents" action:@selector(showContents:) keyEquivalent:@"3"]
+        .keyEquivalentModifierMask = optionCommand;
     [go addItem:NSMenuItem.separatorItem];
     FileStep(go, @"Previous File", NSLeftArrowFunctionKey, NSPageUpFunctionKey, hgb_Step_PreviousFile);
     FileStep(go, @"Next File", NSRightArrowFunctionKey, NSPageDownFunctionKey, hgb_Step_NextFile);
