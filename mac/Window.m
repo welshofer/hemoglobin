@@ -1192,6 +1192,10 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 - (IBAction)actualSize:(id)sender { [self zoomTo:1]; }
 - (IBAction)fit:(id)sender { [self zoomTo:0]; }
 
+- (IBAction)rotateImage:(id)sender {
+    if ([self enabled:@selector(rotateImage:) tag:0]) [_canvas rotateClockwise:[sender tag] == 1];
+}
+
 - (IBAction)zoomToSelection:(id)sender {
     PDFSelection *selection = _pdfView.currentSelection;
     PDFPage *page = selection.pages.firstObject;
@@ -1217,6 +1221,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 - (void)applyPercent:(NSMenuItem *)sender { [self zoomTo:sender.tag / 100.0]; }
 
 - (BOOL)enabled:(SEL)action tag:(NSInteger)tag {
+    if (action == @selector(rotateImage:)) return !_board && _viewer.kind == hgb_Kind_Image;
     if (action == @selector(showContents:)) return !_board && _asset.pdf.outlineRoot.numberOfChildren > 0;
     if (action == @selector(showInformation:)) return _asset && (!_board || _asset.pdf) && !self.window.attachedSheet;
     if (action == @selector(visitHistory:))

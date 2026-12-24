@@ -1259,10 +1259,12 @@ static void Run(NSURL *dir, BOOL snapshots) {
               gallery.viewer.files, gallery.window.title]);
     CheckRecycledThumbnail(gallery);
     CheckFileModes(gallery);
+    Choose(gallery, @"Rotate Right");
     [gallery navigate:Command(hgb_Step_Next)];
     [gallery navigate:Command(hgb_Step_Previous)];
     WaitFor(^BOOL{ return gallery.viewer.kind == hgb_Kind_Image; }, @"rapid file changes");
     Check(gallery.viewer.file == 0 && gallery.canvas.asset.plan.pixels.w == 80, @"Stale image won the race");
+    Check(gallery.canvas.target.viewport.w == NSWidth(gallery.canvas.contentView.bounds), @"User rotation followed a different file");
     [gallery navigate:Command(hgb_Step_Last)];
     WaitFor(^BOOL{ return gallery.viewer.kind == hgb_Kind_Image; }, @"last file");
     Check(gallery.canvas.asset.plan.pixels.w == 320, @"File navigation failed");
@@ -1294,6 +1296,17 @@ static void Run(NSURL *dir, BOOL snapshots) {
     Check(image.canvas.zoom > 0 && image.canvas.zoom < 1, @"Image did not fit");
     Snapshot(image, snapshots ? [dir URLByAppendingPathComponent:@"Image.png"] : nil, YES);
     CheckInformation(image, @"6000 × 4000 pixels");
+    NSData *originalPhoto = [NSData dataWithContentsOfURL:photo];
+    double landscapeZoom = image.canvas.zoom;
+    HGBAsset *landscape = image.canvas.asset;
+    Choose(image, @"Rotate Right");
+    Check(image.canvas.zoom < landscapeZoom && image.canvas.target.zoom == 0 &&
+          image.canvas.target.viewport.w == NSHeight(image.canvas.contentView.bounds) && image.canvas.asset == landscape,
+          @"Rotating a fitted image should reuse its pixels and swap the fit dimensions");
+    if (snapshots) Snapshot(image, [dir URLByAppendingPathComponent:@"Rotated.png"], YES);
+    Choose(image, @"Rotate Left");
+    Check(image.canvas.zoom == landscapeZoom && [originalPhoto isEqualToData:[NSData dataWithContentsOfURL:photo]],
+          @"Rotation round trip changed Fit or the original file");
     uint64_t edge = image.canvas.asset.plan.edge;
     [image.canvas zoomTo:0.5];
     WaitFor(^BOOL{ return image.canvas.asset.plan.edge > edge; }, @"intermediate cacheable zoom");
@@ -1303,6 +1316,11 @@ static void Run(NSURL *dir, BOOL snapshots) {
           @"Actual size was not pannable");
     WaitFor(^BOOL{ return image.canvas.asset.plan.edge > intermediate; }, @"higher-detail decode after zoom");
     uint64_t detailedEdge = image.canvas.asset.plan.edge;
+    NSSize unturned = image.canvas.documentView.frame.size;
+    Choose(image, @"Rotate Left");
+    Check(image.canvas.zoom == 1 && NSWidth(image.canvas.documentView.frame) == unturned.height &&
+          NSHeight(image.canvas.documentView.frame) == unturned.width, @"Rotation lost true-pixel geometry");
+    Choose(image, @"Rotate Right");
     size_t detailedBytes = CGImageGetBytesPerRow(image.canvas.asset.image) * CGImageGetHeight(image.canvas.asset.image);
     [image zoomIn:nil];
     Check(image.canvas.zoom > 1, @"Zoom in failed");

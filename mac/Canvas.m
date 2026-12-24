@@ -35,6 +35,7 @@
     CALayer *_raster;
     hgb_Layout _geometry;
     double _requested;
+    NSInteger _quarterTurns;
     NSSize _lastSize;
 }
 
@@ -59,6 +60,8 @@
 
 - (HGBTarget)target {
     NSSize size = self.contentView.bounds.size;
+    // The decoder operates on the original, EXIF-oriented pixels rather than the rotated view.
+    if (_quarterTurns % 2) size = NSMakeSize(size.height, size.width);
     return (HGBTarget){{size.width, size.height}, self.window.backingScaleFactor ?: 1, _requested};
 }
 
@@ -75,35 +78,52 @@
     _raster.contents = (__bridge id)asset.image;
     if (!replacing) {
         _requested = 0;
+        _quarterTurns = 0;
         _geometry = (hgb_Layout){0};
         if (asset) [self zoomTo:0];
     }
     [CATransaction commit];
 }
 
-- (void)setZoom:(double)zoom around:(NSPoint)anchor {
+- (void)setZoom:(double)zoom around:(NSPoint)anchor turn:(NSInteger)turn {
     if (!_asset) return;
-    HGBTarget t = self.target;
     hgb_Size pixels = _asset.plan.pixels;
     NSRect visible = self.contentView.bounds;
+    hgb_Size viewport = {visible.size.width, visible.size.height};
+    NSInteger turns = (_quarterTurns + turn + 4) % 4;
+    if (turns % 2) pixels = (hgb_Size){pixels.h, pixels.w};
     hgb_Point point = {visible.origin.x + anchor.x, visible.origin.y + anchor.y};
     hgb_Point at = hgb_focus(&_geometry, &point);
+    if (turn > 0) at = (hgb_Point){at.y, 1 - at.x};
+    if (turn < 0) at = (hgb_Point){1 - at.y, at.x};
     hgb_Point cursor = {anchor.x, anchor.y};
-    hgb_Layout next = hgb_layout(&pixels, &t.viewport, t.density, zoom, &at, &cursor);
+    hgb_Layout next = hgb_layout(&pixels, &viewport, self.target.density, zoom, &at, &cursor);
     if (!next.zoom) return; // The clip view may still be collapsed during window layout.
+    _quarterTurns = turns;
     _geometry = next;
     _requested = zoom > 0 ? next.zoom : 0;
     _lastSize = visible.size;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    [self.documentView setFrameSize:NSMakeSize(MAX(next.image.w, t.viewport.w), MAX(next.image.h, t.viewport.h))];
-    _raster.frame = CGRectMake(next.origin.x, next.origin.y, next.image.w, next.image.h);
+    [self.documentView setFrameSize:NSMakeSize(MAX(next.image.w, viewport.w), MAX(next.image.h, viewport.h))];
+    _raster.bounds = turns % 2 ? CGRectMake(0, 0, next.image.h, next.image.w) : CGRectMake(0, 0, next.image.w, next.image.h);
+    _raster.position = CGPointMake(next.origin.x + next.image.w * 0.5, next.origin.y + next.image.h * 0.5);
+    _raster.affineTransform = CGAffineTransformMakeRotation(-turns * M_PI_2);
     _raster.magnificationFilter = next.zoom >= 4 ? kCAFilterNearest : kCAFilterLinear;
     [self.contentView scrollToPoint:NSMakePoint(next.scroll.x, next.scroll.y)];
     [self reflectScrolledClipView:self.contentView];
     [CATransaction commit];
     [self.window invalidateCursorRectsForView:self.documentView];
     if (self.didZoom) self.didZoom();
+}
+
+- (void)setZoom:(double)zoom around:(NSPoint)anchor {
+    [self setZoom:zoom around:anchor turn:0];
+}
+
+- (void)rotateClockwise:(BOOL)clockwise {
+    NSSize area = self.contentView.bounds.size;
+    [self setZoom:_requested around:NSMakePoint(area.width * 0.5, area.height * 0.5) turn:clockwise ? 1 : -1];
 }
 
 - (void)zoomTo:(double)zoom {
