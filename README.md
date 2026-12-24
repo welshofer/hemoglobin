@@ -140,6 +140,7 @@ Photo-only folders and direct selections of files use the original gallery.
 | Previous / next file, even inside a PDF | ⌥← / ⌥→ |
 | First / last file or page | Home / End |
 | Jump to a file or page by number | ⌘L |
+| Find in PDF / next match / previous match | ⌘F / ⌘G / ⇧⌘G |
 | Continuous Scroll / Single Page / Two Pages | ⌘1 / ⌘2 / ⌘3 |
 | Contact Sheet | ⌥⌘6 |
 | Hide / show / toggle thumbnails or folder browser | ⌥⌘1 / ⌥⌘2 / ⌥⌘S |
@@ -161,6 +162,12 @@ Click the page or file number, or press **⌘L**, to type a destination.
 Press **Return** to go there or **Escape** to cancel. In Two Up the field
 shows the spread, but you can enter either page. With the toolbar hidden,
 **⌘L** opens a dialog instead.
+
+Choose **Edit → Find…** to search selectable PDF text from the current page.
+Search ignores case, wraps at either end and stays within a page for each
+match. Press Return or Shift-Return to move between matches. Escape in the
+field or **Done** closes the row. Search works locally without OCR and is
+unavailable in Contact Sheet or if the PDF disallows text extraction.
 
 Click the zoom percentage to choose a preset or **Zoom to Fit**. **Fit**
 beside the percentage means the scale follows the window as you resize it.

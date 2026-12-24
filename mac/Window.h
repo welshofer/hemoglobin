@@ -7,6 +7,8 @@
 @property (nonatomic, readonly) hgb_Viewer viewer;
 @property (nonatomic, readonly) HGBCanvas *canvas;
 @property (nonatomic, readonly) PDFView *pdfView;
+@property (nonatomic, readonly) NSSearchField *findField;
+@property (nonatomic, readonly) NSTextField *findStatus;
 @property (nonatomic, readonly) HGBBoard *board;
 @property (nonatomic, readonly) HGBFolderBrowser *browser;
 @property (nonatomic, readonly) hgb_Mode mode;
@@ -16,6 +18,8 @@
 - (void)updateFileNames:(NSDictionary<NSString *, NSURL *> *)moves;
 - (IBAction)navigate:(id)sender;
 - (IBAction)goToNumber:(id)sender;
+- (IBAction)findInPDF:(id)sender;
+- (IBAction)findMatch:(id)sender;
 - (IBAction)toggleThumbnails:(id)sender;
 - (IBAction)setSidebar:(id)sender;
 - (IBAction)changeMode:(id)sender;

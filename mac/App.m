@@ -48,6 +48,12 @@ static void Step(NSMenu *menu, NSString *title, unichar key, hgb_Step direction,
     [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
     [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
     [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+    [edit addItem:NSMenuItem.separatorItem];
+    [edit addItemWithTitle:@"Find…" action:@selector(findInPDF:) keyEquivalent:@"f"];
+    [edit addItemWithTitle:@"Find Next" action:@selector(findMatch:) keyEquivalent:@"g"];
+    NSMenuItem *previous = [edit addItemWithTitle:@"Find Previous" action:@selector(findMatch:) keyEquivalent:@"g"];
+    previous.tag = -1;
+    previous.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
 
     NSMenu *view = Menu(bar, @"View");
     NSEventModifierFlags optionCommand = NSEventModifierFlagCommand | NSEventModifierFlagOption;
