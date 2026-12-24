@@ -48,6 +48,7 @@ static void FileStep(NSMenu *menu, NSString *title, unichar arrow, unichar pageK
     NSMenu *file = Menu(bar, @"File");
     [file addItemWithTitle:@"New Window" action:@selector(newDocument:) keyEquivalent:@"n"].target = self;
     [file addItemWithTitle:@"Open…" action:@selector(openDocument:) keyEquivalent:@"o"].target = self;
+    [file addItemWithTitle:@"File Information…" action:@selector(showInformation:) keyEquivalent:@"i"];
     [file addItemWithTitle:@"Rename PDFs in Folder…" action:@selector(renamePDFs:) keyEquivalent:@""].target = self;
     [file addItem:NSMenuItem.separatorItem];
     [file addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];

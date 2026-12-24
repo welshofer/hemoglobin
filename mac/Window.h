@@ -18,6 +18,7 @@
 - (void)updateFileNames:(NSDictionary<NSString *, NSURL *> *)moves;
 - (IBAction)navigate:(id)sender;
 - (IBAction)visitHistory:(id)sender;
+- (IBAction)showInformation:(id)sender;
 - (IBAction)goToNumber:(id)sender;
 - (IBAction)findInPDF:(id)sender;
 - (IBAction)findMatch:(id)sender;

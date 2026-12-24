@@ -138,6 +138,7 @@ Photo-only folders and direct selections of files use the original gallery.
 | Action | Shortcut |
 | --- | --- |
 | Open files or folders / new window | ⌘O / ⌘N |
+| File Information (open PDF or single-image view) | ⌘I |
 | Previous / next image or PDF page | ← / → |
 | Back / forward through visited locations in this PDF | ⌘[ / ⌘] |
 | Previous / next file, even inside a PDF | ⌥← / ⌥→ or ⌥Page Up / ⌥Page Down |
@@ -165,6 +166,10 @@ Click the page or file number, or press **⌘L**, to type a destination.
 Press **Return** to go there or **Escape** to cancel. In Two Up the field
 shows the spread, but you can enter either page. With the toolbar hidden,
 **⌘L** opens a dialog instead.
+
+**File → File Information…** shows the file size and kind. PDFs include the
+page count, permissions and any title or author in the metadata. For images,
+compare the original dimensions with the current in-memory preview.
 
 Choose **Edit → Find…** to search selectable PDF text from the current page.
 Search ignores case, wraps at either end and stays within a page for each
