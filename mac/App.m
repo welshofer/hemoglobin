@@ -109,6 +109,8 @@ static void FileStep(NSMenu *menu, NSString *title, unichar arrow, unichar pageK
     [view addItemWithTitle:@"Rotate Right" action:@selector(rotateImage:) keyEquivalent:@"r"].tag = 1;
     [view addItemWithTitle:@"Rotate Left" action:@selector(rotateImage:) keyEquivalent:@"r"]
         .keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+    [view addItemWithTitle:@"Flip Horizontal" action:@selector(flipImage:) keyEquivalent:@""].tag = 1;
+    [view addItemWithTitle:@"Flip Vertical" action:@selector(flipImage:) keyEquivalent:@""];
     [view addItem:NSMenuItem.separatorItem];
     [view addItemWithTitle:@"Toggle Toolbar" action:@selector(toggleToolbarShown:) keyEquivalent:@"t"]
         .keyEquivalentModifierMask = optionCommand;

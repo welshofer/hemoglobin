@@ -242,8 +242,10 @@ goes back without moving your original selection.
 
 An image's 100% scale maps one source pixel to one physical display pixel.
 Pinch or Option-scroll in the single-image view to zoom under the pointer.
-Drag to pan. Rotation affects only the current view, resets on file changes,
-and never rewrites the image. Fit follows window size without enlarging small images. A
+Drag to pan. **View → Flip Horizontal** and **Flip Vertical** mirror the
+photo along the displayed axes, even after rotation. Flips and rotations
+affect only the current view, reset on file changes, and never rewrite the
+image. Fit follows window size without enlarging small images. A
 directly opened PDF gets a page sidebar; a multi-file selection gets a file
 sidebar with covers.
 

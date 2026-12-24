@@ -8,4 +8,5 @@
 - (void)displayAsset:(HGBAsset *)asset;
 - (void)zoomTo:(double)zoom;
 - (void)rotateClockwise:(BOOL)clockwise;
+- (void)flipHorizontally:(BOOL)horizontal;
 @end
