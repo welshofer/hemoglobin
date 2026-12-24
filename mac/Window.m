@@ -1729,7 +1729,9 @@ static NSToolbarItemGroup *ToolbarPair(NSString *identifier, NSString *label, NS
     if (_asset.pdf) {
         NSString *file = _viewer.files > 1 ? [NSString stringWithFormat:@"   ·   File %llu of %llu",
             _viewer.file + 1, _viewer.files] : @"";
-        self.window.subtitle = [NSString stringWithFormat:@"PDF   ·   %@%@", size, file];
+        NSString *title = [_asset titleForDownload:url];
+        NSString *details = [NSString stringWithFormat:@"PDF   ·   %@%@", size, file];
+        self.window.subtitle = title.length ? [NSString stringWithFormat:@"%@   ·   %@", title, details] : details;
     } else {
         hgb_Decode plan = _asset.plan;
         BOOL reduced = plan.limit < MAX(plan.pixels.w, plan.pixels.h) * MIN(1.0, self.zoom);

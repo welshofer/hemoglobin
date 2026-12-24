@@ -59,6 +59,10 @@ Without installing, invoke `target/Hemoglobin.app/Contents/MacOS/hgb` directly.
 
 ## Rename downloaded PDFs
 
+Open an ID-named arXiv PDF to see its readable title in the window subtitle
+when a reliable title or first-page heading is available. The filename and
+version stay visible. You don't need to rename the file to identify it.
+
 Choose **File → Rename PDFs in Folder…** and select a folder. Review the
 current name, proposed name and source for each file. If the folder includes
 arXiv-style downloads, only those are checked by default. Use the checkboxes,

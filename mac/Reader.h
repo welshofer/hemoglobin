@@ -23,6 +23,7 @@ typedef NS_ENUM(NSUInteger, HGBRead) { HGBDisplay, HGBPreload, HGBThumbnail, HGB
 @property (nonatomic, readonly) NSString *colorModel;
 @property (nonatomic, readonly) NSString *colorProfile;
 @property (nonatomic, readonly) NSString *format;
+- (NSString *)titleForDownload:(NSURL *)file;
 - (BOOL)needsResamplingForTarget:(HGBTarget)target;
 @end
 
