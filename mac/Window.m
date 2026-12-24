@@ -1019,6 +1019,10 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 
 #pragma mark - PDF Find
 
+- (IBAction)sortDocuments:(id)sender {
+    _browser.sortOrder = [sender tag];
+}
+
 - (IBAction)filterDocuments:(id)sender {
     if (!_browser) return;
     if (!_showThumbnails) [self toggleThumbnails:sender];
@@ -1301,6 +1305,10 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(sortDocuments:)) {
+        item.state = _browser && _browser.sortOrder == item.tag;
+        return _browser != nil;
+    }
     if (item.action == @selector(changeMode:)) item.state = _asset && self.mode == item.tag;
     if (item.action == @selector(setSidebar:)) {
         if (item.tag == 1) item.title = _browser ? @"Folder Browser" : @"Thumbnails";

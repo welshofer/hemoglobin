@@ -23,6 +23,7 @@
 - (IBAction)goToNumber:(id)sender;
 - (IBAction)findInPDF:(id)sender;
 - (IBAction)filterDocuments:(id)sender;
+- (IBAction)sortDocuments:(id)sender;
 - (IBAction)findMatch:(id)sender;
 - (IBAction)toggleThumbnails:(id)sender;
 - (IBAction)setSidebar:(id)sender;

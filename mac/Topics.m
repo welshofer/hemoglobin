@@ -78,7 +78,8 @@ static NSString *Metadata(NSDictionary *attributes, NSString *subject) {
         return self;
     }
     _title = [HGBPaperFilename(pdf, @"", hgb_paper_name, NULL) stringByDeletingPathExtension];
-    _detail = pdf.pageCount == 1 ? @"1 page" : [NSString stringWithFormat:@"%lu pages", pdf.pageCount];
+    _pageCount = pdf.pageCount;
+    _detail = _pageCount == 1 ? @"1 page" : [NSString stringWithFormat:@"%lu pages", _pageCount];
     NSMutableString *excerpt = [NSMutableString string];
     if (pdf.allowsCopying) {
         for (NSUInteger p = 0; p < MIN(pdf.pageCount, 2) && excerpt.length < 4096; ++p) {

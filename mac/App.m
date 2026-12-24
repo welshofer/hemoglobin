@@ -67,6 +67,11 @@ static void FileStep(NSMenu *menu, NSString *title, unichar arrow, unichar pageK
     previous.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
 
     NSMenu *view = Menu(bar, @"View");
+    NSMenu *order = Menu(view, @"Sort Documents By");
+    for (NSString *title in @[@"Original Order", @"Filename", @"Title", @"Most Pages", @"Fewest Pages"]) {
+        NSInteger index = order.numberOfItems;
+        [order addItemWithTitle:title action:@selector(sortDocuments:) keyEquivalent:@""].tag = index;
+    }
     NSEventModifierFlags optionCommand = NSEventModifierFlagCommand | NSEventModifierFlagOption;
     NSMenuItem *hide = [view addItemWithTitle:@"Hide Sidebar" action:@selector(setSidebar:) keyEquivalent:@"1"];
     hide.keyEquivalentModifierMask = optionCommand;

@@ -961,6 +961,16 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     Check([[reader.pdfView.document pageAtIndex:0].string containsString:titles[0]], @"The first PDF was not displayed");
     CheckInformation(reader, titles[0]);
     uint64_t filterTicket = reader.viewer.ticket;
+    NSMenu *sort = [[NSApp.mainMenu itemWithTitle:@"View"].submenu itemWithTitle:@"Sort Documents By"].submenu;
+    for (NSString *order in @[@"Title", @"Fewest Pages", @"Most Pages"]) {
+        NSMenuItem *item = [sort itemWithTitle:order];
+        Check(item && [NSApp sendAction:item.action to:reader from:item] &&
+              [(id<NSMenuItemValidation>)reader validateMenuItem:item] && item.state == NSControlStateValueOn,
+              @"The sort menu did not reflect the new order");
+        NSInteger row = browser.documents.selectionIndexPaths.anyObject.item;
+        Check(reader.viewer.ticket == filterTicket && (item.tag == HGBTitle ? row > 0 :
+              row == (item.tag == HGBMostPages ? 8 : 0)), @"Sorting moved the reader or used lexicographic page counts");
+    }
     FindCommand(reader, @"Filter Documents…");
     NSTextView *filter = (NSTextView *)browser.filterField.currentEditor;
     Check(filter != nil && browser.hasBrowserFocus, @"Document filter not focused");
@@ -982,10 +992,21 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     Check(reader.viewer.file == 8, [NSString stringWithFormat:@"Expected original index 8, got %llu after %@",
           reader.viewer.file, browser.filterField.stringValue]);
     WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 8; }, @"open filtered result");
+    NSMenuItem *filename = [sort itemWithTitle:@"Filename"];
+    [NSApp sendAction:filename.action to:reader from:filename];
     FindCommand(reader, @"Filter Documents…");
     [(NSTextView *)browser.filterField.currentEditor doCommandBySelector:@selector(cancelOperation:)];
     Check([browser.documents numberOfItemsInSection:0] == (NSInteger)titles.count &&
           browser.documents.selectionIndexPaths.anyObject.item == 8, @"Clearing the filter lost the selected document");
+    NSURL *original = browser.files[8], *moved = [folder URLByAppendingPathComponent:@"00 - Horizons.pdf"];
+    Check([fm moveItemAtURL:original toURL:moved error:nil], @"Cannot move the sort fixture");
+    [reader updateFileNames:@{HGBFileKey(original): moved}];
+    Check(browser.documents.selectionIndexPaths.count == 1 && browser.documents.selectionIndexPaths.anyObject.item == 0 &&
+          reader.viewer.file == 8, @"Filename order did not follow a live rename");
+    Check([fm moveItemAtURL:moved toURL:original error:nil], @"Cannot restore the sort fixture");
+    [reader updateFileNames:@{HGBFileKey(moved): original}];
+    Check(browser.documents.selectionIndexPaths.anyObject.item == 8, @"Filename order did not follow Undo");
+    browser.sortOrder = HGBOriginalOrder;
     SelectCategory(browser, @"Photography");
     WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 0; }, @"restoring first document");
     SelectCategory(browser, @"All PDFs");
