@@ -24,6 +24,15 @@ test "metadata aliases match title phrases and document frequency suppresses noi
     assert profile("2406.12345v1", "", "a short abstract").is_empty()
 }
 
+test "agent topics merge without stemming unrelated phrases or guessing generic possessives" {
+    let terms = profile("Building Your Agent", "Agents\nÖkologie", "your your your")
+    assert has_term(terms, "agents", true) && !has_term(terms, "agent", false)
+    assert !has_term(terms, "your", false) && !has_term(terms, "building agent", false)
+    assert has_term(terms, "ökologie", true)
+    let subject = profile("Agent Design", "Your", "")
+    assert has_term(subject, "your", true) && has_term(subject, "agent design", false)
+}
+
 test "folder filters preserve the same PDF page and invalidate stale replies on a switch" {
     let pending = open(Viewer {}, 8)
     let document = jump(pending, 4, true)

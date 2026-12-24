@@ -23,6 +23,7 @@ priv struct Candidate {
 
 priv fn canonical(term: str) -> str {
     match term {
+        "agent" => "agents",
         "ai" | "cs.ai" => "artificial intelligence",
         "ml" | "cs.lg" | "stat.ml" => "machine learning",
         "llm" | "llms" | "language model" | "large language models" => "language models",
@@ -79,7 +80,7 @@ priv fn words(mut scores: Map<str, Score>, text: str, title: bool) {
             continue
         }
         if !word.is_empty() {
-            if word.len() > 40 || filler(word) || (word.len() < 4 && canonical(word) == word) {
+            if word.len() > 40 || word == "your" || filler(word) || (word.len() < 4 && canonical(word) == word) {
                 previous = ""
             } else {
                 add_term(mut scores, word, if title { 7 } else { 1 }, false)

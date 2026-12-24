@@ -908,6 +908,20 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     Check([singleReader.browser.files.firstObject.lastPathComponent isEqual:renamed.lastPathComponent] &&
           [singleReader.window.title isEqual:renamed.lastPathComponent], @"The browser restored an old filename");
     [singleReader close];
+
+    NSURL *terms = [dir URLByAppendingPathComponent:@"Mixed Terms" isDirectory:YES];
+    Check([fm createDirectoryAtURL:terms withIntermediateDirectories:NO attributes:nil error:nil], @"Topic fixtures");
+    NSURL *singular = Paper(terms, @"01.pdf", @"Your Agent Handbook", @[]);
+    NSURL *plural = Paper(terms, @"02.pdf", @"Building Your Agents", @[]);
+    Paper(terms, @"03.pdf", @"Light and Terrain", @[]);
+    HGBWindow *topics = Open(@[terms], hgb_Kind_Pdf);
+    WaitFor(^BOOL{ return !topics.browser.indexing; }, @"combined agent topic");
+    SelectCategory(topics.browser, @"Agents");
+    NSArray<NSURL *> *matches = topics.browser.files;
+    Check(matches.count == 2 && [HGBFileKey(matches[0]) isEqual:HGBFileKey(singular)] &&
+          [HGBFileKey(matches[1]) isEqual:HGBFileKey(plural)],
+          [NSString stringWithFormat:@"Wrong Agent/Agents topic membership: %@", matches]);
+    [topics close];
 }
 
 static void BundleSize(NSURL *bundle) {
