@@ -960,6 +960,37 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     WaitFor(^BOOL{ return !browser.indexing; }, @"building automatic topics");
     Check([[reader.pdfView.document pageAtIndex:0].string containsString:titles[0]], @"The first PDF was not displayed");
     CheckInformation(reader, titles[0]);
+    uint64_t filterTicket = reader.viewer.ticket;
+    FindCommand(reader, @"Filter Documents…");
+    NSTextView *filter = (NSTextView *)browser.filterField.currentEditor;
+    Check(filter != nil && browser.hasBrowserFocus, @"Document filter not focused");
+    [filter insertText:@"distant horizons" replacementRange:filter.selectedRange];
+    WaitFor(^BOOL{ return [browser.documents numberOfItemsInSection:0] == 1; }, @"filter by metadata title");
+    Check(!browser.documents.selectionIndexPaths.count && reader.viewer.ticket == filterTicket,
+          @"Filtering the pane changed the open document");
+    [filter selectAll:nil];
+    [filter insertText:@"nothing matches" replacementRange:filter.selectedRange];
+    WaitFor(^BOOL{ return ![browser.documents numberOfItemsInSection:0]; }, @"empty filter");
+    Check(reader.viewer.ticket == filterTicket, @"An empty filter discarded the reader");
+    [filter selectAll:nil];
+    [filter insertText:@"2410.01234" replacementRange:filter.selectedRange];
+    WaitFor(^BOOL{ return [browser.documents numberOfItemsInSection:0] == 1; }, @"filter by filename");
+    browser.presentation.selectedSegment = 1;
+    [browser.presentation sendAction:browser.presentation.action to:browser.presentation.target];
+    Check([browser.documents numberOfItemsInSection:0] == 1, @"List mode lost the document filter");
+    [filter doCommandBySelector:@selector(insertNewline:)];
+    Check(reader.viewer.file == 8, [NSString stringWithFormat:@"Expected original index 8, got %llu after %@",
+          reader.viewer.file, browser.filterField.stringValue]);
+    WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 8; }, @"open filtered result");
+    FindCommand(reader, @"Filter Documents…");
+    [(NSTextView *)browser.filterField.currentEditor doCommandBySelector:@selector(cancelOperation:)];
+    Check([browser.documents numberOfItemsInSection:0] == (NSInteger)titles.count &&
+          browser.documents.selectionIndexPaths.anyObject.item == 8, @"Clearing the filter lost the selected document");
+    SelectCategory(browser, @"Photography");
+    WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 0; }, @"restoring first document");
+    SelectCategory(browser, @"All PDFs");
+    browser.presentation.selectedSegment = 0;
+    [browser.presentation sendAction:browser.presentation.action to:browser.presentation.target];
     WaitFor(^BOOL{ return browser.documents.visibleItems.count > 1; }, @"visible cover grid");
     CheckBrowserSelection(reader);
     if (snapshots) {

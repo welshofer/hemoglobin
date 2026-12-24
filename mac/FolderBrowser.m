@@ -194,13 +194,14 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 }
 @end
 
-@interface HGBFolderBrowser () <NSTableViewDataSource, NSTableViewDelegate,
+@interface HGBFolderBrowser () <NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate,
                                 NSCollectionViewDataSource, NSCollectionViewDelegate>
 @end
 
 @implementation HGBFolderBrowser {
     HGBReader *_reader;
     NSArray<NSURL *> *_allFiles;
+    NSArray<NSURL *> *_results;
     NSArray<HGBCategory *> *_groups;
     NSMutableDictionary<NSURL *, HGBPaperInfo *> *_info;
     NSProgress *_progress;
@@ -328,6 +329,14 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     [_presentation setToolTip:@"Show covers" forSegment:0];
     [_presentation setToolTip:@"Show list" forSegment:1];
     _presentation.translatesAutoresizingMaskIntoConstraints = NO;
+    _filterField = [NSSearchField new];
+    _filterField.placeholderString = @"Filter documents";
+    _filterField.accessibilityLabel = @"Filter by title or filename";
+    _filterField.translatesAutoresizingMaskIntoConstraints = NO;
+    _filterField.target = self;
+    _filterField.action = @selector(filterChanged:);
+    _filterField.delegate = self;
+    _filterField.sendsSearchStringImmediately = YES;
     NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:pane.bounds];
     scroll.hasVerticalScroller = YES;
     scroll.autohidesScrollers = YES;
@@ -348,6 +357,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     [pane addSubview:scroll];
     [pane addSubview:_heading];
     [pane addSubview:_presentation];
+    [pane addSubview:_filterField];
     [NSLayoutConstraint activateConstraints:@[
         [_heading.leadingAnchor constraintEqualToAnchor:pane.leadingAnchor constant:16],
         [_heading.centerYAnchor constraintEqualToAnchor:pane.topAnchor constant:28],
@@ -356,13 +366,17 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
         [_heading.trailingAnchor constraintLessThanOrEqualToAnchor:_presentation.leadingAnchor constant:-8],
         [scroll.leadingAnchor constraintEqualToAnchor:pane.leadingAnchor],
         [scroll.trailingAnchor constraintEqualToAnchor:pane.trailingAnchor],
-        [scroll.topAnchor constraintEqualToAnchor:pane.topAnchor constant:52],
+        [_filterField.leadingAnchor constraintEqualToAnchor:pane.leadingAnchor constant:12],
+        [_filterField.trailingAnchor constraintEqualToAnchor:pane.trailingAnchor constant:-12],
+        [_filterField.topAnchor constraintEqualToAnchor:pane.topAnchor constant:52],
+        [scroll.topAnchor constraintEqualToAnchor:_filterField.bottomAnchor constant:8],
         [scroll.bottomAnchor constraintEqualToAnchor:pane.bottomAnchor]
     ]];
     return pane;
 }
 
 - (BOOL)hasBrowserFocus {
+    if (_filterField.currentEditor) return YES;
     NSResponder *active = self.view.window.firstResponder;
     if (![active isKindOfClass:NSView.class]) return NO;
     return [(NSView *)active isDescendantOf:_categories] || [(NSView *)active isDescendantOf:_documents];
@@ -425,6 +439,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     }
     _groups = [_groups arrayByAddingObjectsFromArray:groups];
     [self refreshCategories];
+    if (_filterField.stringValue.length) [self refreshDocuments:_selected];
 }
 
 - (void)stop {
@@ -509,6 +524,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     NSUInteger index = [self groupForRow:row];
     if (index == _group) return;
     NSURL *current = _files[_selected];
+    _filterField.stringValue = @"";
     _group = index;
     _files = [_allFiles objectsAtIndexes:_groups[index].members];
     NSUInteger selected = [_files indexOfObject:current];
@@ -518,15 +534,43 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 
 #pragma mark - Grid and list
 
+- (void)filterChanged:(id)sender {
+    [self refreshDocuments:_selected];
+}
+
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)editor doCommandBySelector:(SEL)command {
+    if (control != _filterField) return NO;
+    if (command == @selector(cancelOperation:)) {
+        _filterField.stringValue = @"";
+        [self refreshDocuments:_selected];
+    } else if (command == @selector(insertNewline:)) {
+        if (!_results.count) { NSBeep(); return YES; }
+        [self chooseDocument:0];
+    } else return NO;
+    [self.view.window makeFirstResponder:_documents];
+    return YES;
+}
+
 - (void)changePresentation:(id)sender {
     _documents.collectionViewLayout = DocumentLayout(_presentation.selectedSegment == 0);
     [self refreshDocuments:_selected];
 }
 
 - (void)refreshDocuments:(NSUInteger)index {
-    _heading.stringValue = _groups[_group].name;
-    _heading.toolTip = _heading.stringValue;
+    NSString *query = [_filterField.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    _results = _files;
+    if (query.length) {
+        NSMutableArray *matches = [NSMutableArray array];
+        for (NSURL *file in _files) {
+            if ([file.lastPathComponent localizedStandardContainsString:query] ||
+                [_info[file].title localizedStandardContainsString:query]) [matches addObject:file];
+        }
+        _results = matches;
+    }
+    _heading.stringValue = _results.count ? _groups[_group].name : @"No matches";
+    _heading.toolTip = _groups[_group].name;
     _syncing = YES;
+    _documents.allowsEmptySelection = query.length > 0;
     [_documents reloadData];
     _syncing = NO;
     [self selectDocument:index];
@@ -535,20 +579,23 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 - (void)selectDocument:(NSUInteger)index {
     if (index >= _files.count) return;
     _selected = index;
-    NSIndexPath *path = [NSIndexPath indexPathForItem:index inSection:0];
+    // Filtering changes the presentation only; the reader still indexes the full category.
+    NSUInteger row = _results == _files ? index : [_results indexOfObject:_files[index]];
     _syncing = YES;
-    _documents.selectionIndexPaths = [NSSet setWithObject:path];
-    if (self.browserVisible && _documents.window)
+    _documents.allowsEmptySelection = row == NSNotFound;
+    _documents.selectionIndexPaths = row == NSNotFound ? [NSSet set] :
+        [NSSet setWithObject:[NSIndexPath indexPathForItem:row inSection:0]];
+    if (row != NSNotFound && self.browserVisible && _documents.window)
         [_documents scrollToItemsAtIndexPaths:_documents.selectionIndexPaths
                                 scrollPosition:NSCollectionViewScrollPositionNearestHorizontalEdge];
     _syncing = NO;
 }
 
-- (NSInteger)collectionView:(NSCollectionView *)view numberOfItemsInSection:(NSInteger)section { return _files.count; }
+- (NSInteger)collectionView:(NSCollectionView *)view numberOfItemsInSection:(NSInteger)section { return _results.count; }
 
 - (NSCollectionViewItem *)collectionView:(NSCollectionView *)view itemForRepresentedObjectAtIndexPath:(NSIndexPath *)path {
     HGBCover *item = [view makeItemWithIdentifier:@"cover" forIndexPath:path];
-    NSURL *url = _files[path.item];
+    NSURL *url = _results[path.item];
     item.representedObject = url;
     item.grid = _presentation.selectedSegment == 0;
     [item describe:url info:_info[url]];
@@ -591,8 +638,10 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     item.imageView.image = nil;
 }
 
-- (void)chooseDocument:(NSUInteger)index {
-    if (_syncing || index == _selected || index >= _files.count) return;
+- (void)chooseDocument:(NSUInteger)row {
+    if (_syncing || row >= _results.count) return;
+    NSUInteger index = _results == _files ? row : [_files indexOfObject:_results[row]];
+    if (index == _selected || index == NSNotFound) return;
     [self selectDocument:index];
     if (self.onSelect) self.onSelect(_files, _selected);
 }

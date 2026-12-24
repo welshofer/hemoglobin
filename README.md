@@ -118,7 +118,12 @@ Open a folder containing PDFs to get three resizable panes:
 3. **Reader** shows the selected document with the same page layouts, text
    selection, zoom and navigation as when opening it directly.
 
-Changing the filter keeps the current PDF, page and zoom if it still matches.
+Press **⇧⌘F** to narrow the documents pane by title or filename. Typing
+doesn't move the reader, even when nothing matches. Return opens the first
+match; Escape clears the filter. Changing categories also clears the text.
+File shortcuts still navigate the entire active category.
+
+Changing the category keeps the current PDF, page and zoom if it still matches.
 Otherwise the reader opens the first result. **Option–Left/Right** moves
 between files in the active category. **Option–Command–S** hides or restores
 both browsing panes. A PDF's Contact Sheet stays in the reader pane.
