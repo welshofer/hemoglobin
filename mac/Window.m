@@ -225,6 +225,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     NSProgress *_search;
     PDFSelection *_found;
     NSString *_query;
+    BOOL _matchCase;
     NSUInteger _matchPage;
     NSRange _matchRange;
     NSScrollView *_fileScroll;
@@ -1040,6 +1041,9 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
         _findField.sendsSearchStringImmediately = YES;
         _findField.target = self;
         _findField.action = @selector(queryChanged:);
+        NSMenu *options = [[NSMenu alloc] initWithTitle:@"Find Options"];
+        [options addItemWithTitle:@"Match Case" action:@selector(toggleMatchCase:) keyEquivalent:@""].target = self;
+        _findField.searchMenuTemplate = options;
         _findStatus = Label(@"", 11, NSFontWeightRegular);
         _findStatus.textColor = NSColor.secondaryLabelColor;
         [_findStatus.widthAnchor constraintEqualToConstant:86].active = YES;
@@ -1114,6 +1118,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
     [_findBar removeFromSuperview];
     _findBar = nil;
     _findField = nil;
+    _matchCase = NO;
     _findSteps = nil;
     _findStatus = nil;
     _pdfView.frame = _body.bounds;
@@ -1122,6 +1127,14 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 - (void)dismissFind:(id)sender {
     [self removeFindBar];
     [self focusReader];
+}
+
+- (void)toggleMatchCase:(id)sender {
+    if (!_findField) return;
+    _matchCase = !_matchCase;
+    _findField.placeholderString = _matchCase ? @"Find (Match Case)" : @"Find in PDF";
+    _query = nil;
+    [self queryChanged:_findField];
 }
 
 - (void)queryChanged:(NSSearchField *)sender {
@@ -1153,6 +1166,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
     _search = task;
     NSURL *url = _files[_viewer.file];
     NSString *query = _query;
+    NSStringCompareOptions comparison = _matchCase ? 0 : NSCaseInsensitiveSearch;
     NSUInteger start = _found ? _matchPage : _viewer.page;
     NSRange last = _found ? _matchRange : NSMakeRange(NSNotFound, 0);
     PDFDocument *existing = _searchDocument;
@@ -1175,7 +1189,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
                     range = backwards ? NSMakeRange(0, last.location) :
                         NSMakeRange(NSMaxRange(last), text.length - NSMaxRange(last));
                 }
-                hit = [text rangeOfString:query options:NSCaseInsensitiveSearch | (backwards ? NSBackwardsSearch : 0)
+                hit = [text rangeOfString:query options:comparison | (backwards ? NSBackwardsSearch : 0)
                                     range:range];
                 if (hit.location != NSNotFound) break;
             }
@@ -1195,7 +1209,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
             } else {
                 PDFPage *page = [owner.pdfView.document pageAtIndex:index];
                 PDFSelection *selection = NSMaxRange(hit) <= page.numberOfCharacters ? [page selectionForRange:hit] : nil;
-                if (!selection.string.length || [selection.string caseInsensitiveCompare:query] != NSOrderedSame) {
+                if (!selection.string.length || [selection.string compare:query options:comparison] != NSOrderedSame) {
                     owner.findStatus.stringValue = @"Unavailable";
                     return;
                 }
@@ -1331,6 +1345,10 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(toggleMatchCase:)) {
+        item.state = _matchCase;
+        return _findField != nil;
+    }
     if (item.action == @selector(sortDocuments:)) {
         item.state = _browser && _browser.sortOrder == item.tag;
         return _browser != nil;
