@@ -196,7 +196,8 @@ shows the spread, but you can enter either page. With the toolbar hidden,
 **⌘L** opens a dialog instead.
 
 **Go → Table of Contents** opens a PDF's embedded chapter list. Expand
-sections and choose a heading to go to its page. External actions are not
+sections and choose a heading to reach its location, even on the current
+page. The reader keeps your zoom. External actions are not
 opened from the outline.
 
 **File → File Information…** shows the file size and kind. PDFs include the

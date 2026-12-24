@@ -787,15 +787,22 @@ static void CheckContents(HGBWindow *reader) {
     NSMenuItem *command = [[NSApp.mainMenu itemWithTitle:@"Go"].submenu itemWithTitle:@"Table of Contents"];
     id<NSMenuItemValidation> validator = (id<NSMenuItemValidation>)reader;
     Check(command && ![validator validateMenuItem:command], @"The unoutlined sample should not offer chapters");
+    Choose(reader, @"Single Page");
+    reader.pdfView.scaleFactor = 2;
     PDFDocument *doc = reader.pdfView.document;
     PDFOutline *root = [PDFOutline new], *part = [PDFOutline new], *chapter = [PDFOutline new];
     part.label = @"Part One";
     chapter.label = @"Second chapter";
     chapter.destination = [[PDFDestination alloc] initWithPage:[doc pageAtIndex:25] atPoint:NSMakePoint(0, 780)];
+    PDFOutline *section = [PDFOutline new];
+    section.label = @"A second section";
+    section.destination = [[PDFDestination alloc] initWithPage:[doc pageAtIndex:25] atPoint:NSMakePoint(60, 80)];
+    section.destination.zoom = 0.5;
     PDFOutline *external = [PDFOutline new];
     external.label = @"Website";
     external.action = [[PDFActionURL alloc] initWithURL:[NSURL URLWithString:@"https://example.invalid/"]];
     [part insertChild:chapter atIndex:0];
+    [part insertChild:section atIndex:1];
     [root insertChild:part atIndex:0];
     [root insertChild:external atIndex:1];
     doc.outlineRoot = root;
@@ -815,6 +822,20 @@ static void CheckContents(HGBWindow *reader) {
     [tree sendAction:tree.action to:tree.target];
     WaitFor(^BOOL{ return !popup.shown && reader.viewer.page == 25; }, @"chapter page");
     Check(reader.pdfView.scaleFactor == zoom, @"Chapter navigation reset manual scale");
+    BOOL (^sectionVisible)(void) = ^BOOL{
+        NSPoint point = [reader.pdfView convertPoint:section.destination.point fromPage:section.destination.page];
+        return NSPointInRect(point, NSInsetRect(reader.pdfView.visibleRect, -1, -1));
+    };
+    Check(!sectionVisible(), @"The second section should initially be below the viewport");
+    [NSApp sendAction:command.action to:reader from:command];
+    popup = [reader valueForKey:@"contents"];
+    tree = (NSOutlineView *)[(NSScrollView *)popup.contentViewController.view documentView];
+    [tree expandItem:part];
+    [tree selectRowIndexes:[NSIndexSet indexSetWithIndex:[tree rowForItem:section]] byExtendingSelection:NO];
+    [tree sendAction:tree.action to:tree.target];
+    WaitFor(sectionVisible, @"same-page outline destination");
+    Check(reader.viewer.page == 25 && reader.pdfView.scaleFactor == zoom && section.destination.zoom == 0.5,
+          @"Outline navigation changed the PDF zoom or destination");
 }
 
 static void CheckPDFClose(NSURL *book) {
