@@ -12,6 +12,22 @@
 - (void)refine;
 @end
 
+@class HGBCard;
+@interface HGBBoard (ScrollChecks)
+- (void)load:(HGBCard *)card;
+@end
+
+@interface CountedBoard : HGBBoard
+@property (nonatomic) NSUInteger loads;
+@end
+
+@implementation CountedBoard
+- (void)load:(HGBCard *)card {
+    _loads++;
+    [super load:card];
+}
+@end
+
 static void Check(BOOL passed, NSString *reason) {
     if (!passed) [NSException raise:@"HemoglobinCheck" format:@"%@", reason];
 }
@@ -853,6 +869,32 @@ static void CheckContents(HGBWindow *reader) {
     WaitFor(sectionVisible, @"same-page outline destination");
     Check(reader.viewer.page == 25 && reader.pdfView.scaleFactor == zoom && section.destination.zoom == 0.5,
           @"Outline navigation changed the PDF zoom or destination");
+}
+
+static void CheckBoardScrolling(NSURL *book) {
+    NSRect frame = NSMakeRect(0, 0, 500, 300);
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    CountedBoard *board = [[CountedBoard alloc] initWithFrame:frame mode:hgb_Mode_Contact
+        position:(hgb_Position){0, 1000, false} files:@[book] book:book];
+    window.contentView = board;
+    [board zoomTo:1];
+    [window layoutIfNeeded];
+    NSSet *before = [NSSet setWithArray:board.documentView.subviews];
+    Check(before.count > 1 && board.loads >= before.count, @"Contact board did not bind the initial rows");
+    board.loads = 0;
+    [board.documentView scrollPoint:NSMakePoint(0, 1)];
+    Check(NSMinY(board.documentVisibleRect) > 0 && !board.loads, @"Fine scrolling rebound unchanged cards");
+    [board.documentView scrollPoint:NSMakePoint(0, 210)];
+    NSMutableSet *entering = [NSMutableSet setWithArray:board.documentView.subviews];
+    [entering minusSet:before];
+    Check(entering.count && entering.count < before.count && board.loads == entering.count,
+          @"Scrolling across a row rebound retained cards");
+    board.loads = 0;
+    [board zoomTo:1.25];
+    Check(board.loads >= board.documentView.subviews.count && board.loads > 0, @"Zoom skipped visible card layout");
+    [window close];
 }
 
 static void CheckPDFClose(NSURL *book) {
@@ -1781,6 +1823,7 @@ static void Run(NSURL *dir, BOOL snapshots) {
     CheckFind(pdf, dir, snapshots);
     [pdf close];
     CheckPDFClose(book);
+    CheckBoardScrolling(book);
     Check(!blood_last_trap_code(), @"Blood runtime reported a trap");
 }
 
