@@ -112,7 +112,9 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 
 @interface HGBCover : NSCollectionViewItem
 @property (nonatomic, strong) NSOperation *request;
+@property (nonatomic, readonly) NSUInteger generation;
 @property (nonatomic) BOOL grid;
+- (void)discardCover;
 - (void)describe:(NSURL *)url info:(HGBPaperInfo *)info;
 @end
 
@@ -182,6 +184,11 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 - (void)prepareForReuse {
     [super prepareForReuse];
     self.selected = NO;
+    [self discardCover];
+}
+
+- (void)discardCover {
+    _generation++;
     [_request cancel];
     _request = nil;
     self.imageView.image = nil;
@@ -205,6 +212,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     NSUInteger _group, _selected;
     NSInteger _topicsHeading;
     BOOL _syncing;
+    BOOL _coversSuspended;
 }
 
 - (instancetype)initWithFolder:(NSString *)name files:(NSArray<NSURL *> *)files
@@ -383,10 +391,15 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 
 - (void)setBrowserVisible:(BOOL)visible {
     if (visible == self.browserVisible) return;
+    _coversSuspended = YES;
+    for (HGBCover *cell in _documents.visibleItems) [cell discardCover];
     self.splitViewItems[0].collapsed = !visible;
     self.splitViewItems[1].collapsed = !visible;
     [self.view layoutSubtreeIfNeeded];
-    if (visible) [self selectDocument:_selected];
+    if (visible) {
+        _coversSuspended = NO;
+        [self refreshDocuments:_selected];
+    }
 }
 
 #pragma mark - Folder analysis
@@ -640,14 +653,16 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     HGBCover *cell = (HGBCover *)item;
     NSURL *url = cell.representedObject;
     [cell describe:url info:_info[url]];
-    [cell.request cancel];
+    [cell discardCover];
+    if (_coversSuspended) return;
+    NSUInteger generation = cell.generation;
     cell.imageView.image = Icon(@"doc", url.lastPathComponent);
     CGFloat edge = cell.grid ? 192 : 56;
     HGBTarget target = {{edge, edge}, view.window.backingScaleFactor ?: 2, 0};
     __weak HGBCover *weakCell = cell;
     cell.request = [_reader read:url target:target mode:HGBThumbnail completion:^(HGBAsset *asset, NSError *error) {
         HGBCover *current = weakCell;
-        if (![current.representedObject isEqual:url]) return;
+        if (current.generation != generation || ![current.representedObject isEqual:url]) return;
         if (asset.image) current.imageView.image = [[NSImage alloc] initWithCGImage:asset.image size:NSZeroSize];
         else {
             current.imageView.image = Icon(@"exclamationmark.triangle", error.localizedDescription);
@@ -658,8 +673,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 
 - (void)collectionView:(NSCollectionView *)view didEndDisplayingItem:(NSCollectionViewItem *)item
     forRepresentedObjectAtIndexPath:(NSIndexPath *)path {
-    [((HGBCover *)item).request cancel];
-    item.imageView.image = nil;
+    [(HGBCover *)item discardCover];
 }
 
 - (void)chooseDocument:(NSUInteger)row {
