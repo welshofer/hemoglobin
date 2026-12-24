@@ -515,6 +515,23 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     Check(NSHeight(pdf.window.frame) == NSHeight(original), @"Changing the toolbar layout grew the window");
 }
 
+static void CheckRecycledThumbnail(HGBWindow *window) {
+    NSTableView *list = [window valueForKey:@"list"];
+    NSTableCellView *cell = (NSTableCellView *)[list.delegate tableView:list viewForTableColumn:list.tableColumns.firstObject row:0];
+    NSOperation *job = [cell valueForKey:@"request"];
+    Check(job != nil, @"Missing gallery thumbnail request");
+    [job waitUntilFinished];
+    [cell prepareForReuse];
+    NSImage *replacement = [[NSImage alloc] initWithSize:NSMakeSize(10, 10)];
+    cell.imageView.image = replacement;
+    cell.toolTip = @"Next file";
+    __block BOOL drained = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{ drained = YES; });
+    WaitFor(^BOOL{ return drained; }, @"delivery of old thumbnail");
+    Check(cell.imageView.image == replacement && [cell.toolTip isEqual:@"Next file"],
+          @"A completed thumbnail request wrote into a reused row");
+}
+
 static void CheckFileModes(HGBWindow *gallery) {
     Choose(gallery, @"Contact Sheet");
     Check(gallery.board.position.count == 2 && gallery.board.position.index == 0, @"File sheet used the wrong collection");
@@ -1148,6 +1165,7 @@ static void Run(NSURL *dir, BOOL snapshots) {
     Check(gallery.viewer.files == 2 && [gallery.window.title isEqual:@"frame 2.jpeg"],
           [NSString stringWithFormat:@"Expected two distinct files starting with frame 2.jpeg; got %llu starting with %@",
               gallery.viewer.files, gallery.window.title]);
+    CheckRecycledThumbnail(gallery);
     CheckFileModes(gallery);
     [gallery navigate:Command(hgb_Step_Next)];
     [gallery navigate:Command(hgb_Step_Previous)];
@@ -1159,6 +1177,7 @@ static void Run(NSURL *dir, BOOL snapshots) {
     [gallery close];
 
     HGBWindow *recover = Open(@[bad, second], hgb_Kind_Failed);
+    CheckRecycledThumbnail(recover);
     [recover navigate:Command(hgb_Step_Next)];
     WaitFor(^BOOL{ return recover.viewer.kind == hgb_Kind_Image; }, @"navigation after a bad file");
     Check(recover.canvas.asset.plan.pixels.w == 320, @"Failed to recover after decoder error");

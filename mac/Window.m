@@ -95,6 +95,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 
 @interface HGBCell : NSTableCellView
 @property (nonatomic, strong) NSOperation *request;
+@property (nonatomic) NSUInteger reuseCount;
 @end
 
 @implementation HGBCell
@@ -117,6 +118,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 
 - (void)prepareForReuse {
     [super prepareForReuse];
+    _reuseCount++;
     [self.request cancel];
     self.request = nil;
 }
@@ -700,9 +702,11 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     BOOL pdf = [url.pathExtension.lowercaseString isEqualToString:@"pdf"];
     cell.imageView.image = Symbol(pdf ? @"doc.richtext" : @"photo", pdf ? @"PDF" : @"Image");
     __weak HGBCell *weakCell = cell;
+    NSUInteger reuseCount = cell.reuseCount;
     HGBTarget thumb = {{112, 112}, self.window.backingScaleFactor ?: 1, 0};
     cell.request = [_reader read:url target:thumb mode:HGBThumbnail completion:^(HGBAsset *asset, NSError *error) {
         HGBCell *target = weakCell;
+        if (!target || target.reuseCount != reuseCount) return;
         if (asset.image) {
             target.imageView.image = [[NSImage alloc] initWithCGImage:asset.image size:NSZeroSize];
         } else {
