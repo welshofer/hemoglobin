@@ -10,6 +10,7 @@
 @interface HGBCard : NSView
 @property (nonatomic) NSUInteger index;
 @property (nonatomic) NSUInteger requestedEdge;
+@property (nonatomic) BOOL hasPreview;
 @property (nonatomic, strong) NSOperation *job;
 @property (nonatomic, strong) NSImageView *image;
 @property (nonatomic, strong) NSTextField *label;
@@ -195,7 +196,8 @@
         target.zoom = tile.pixels.w ? tile.zoom : _requested;
         edge = tile.pixels.w ? hgb_decode(&tile.pixels, 1, &target.viewport, target.density, target.zoom, false).edge : 1;
     }
-    if (card.requestedEdge >= edge) return;
+    BOOL shrink = contact && edge && edge <= card.requestedEdge / 2;
+    if (card.requestedEdge >= edge && !shrink) return;
     [card.job cancel];
     card.requestedEdge = edge;
     __weak HGBCard *weakCard = card;
@@ -203,14 +205,19 @@
     card.job = [_reader read:url page:_book ? index : 0 target:target mode:mode completion:^(HGBAsset *asset, NSError *error) {
         HGBBoard *board = weakSelf;
         HGBCard *tile = weakCard;
-        if (!board || !tile) return;
+        if (!board || !tile || tile.requestedEdge != edge) return;
         if (!asset.image) {
-            tile.image.image = [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle"
-                                           accessibilityDescription:error.localizedDescription];
+            if (!shrink || !tile.hasPreview) {
+                tile.hasPreview = NO;
+                tile.image.image = [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle"
+                                               accessibilityDescription:error.localizedDescription];
+            }
             tile.toolTip = error.localizedDescription;
             return;
         }
+        tile.toolTip = tile.accessibilityLabel;
         tile.image.image = [[NSImage alloc] initWithCGImage:asset.image size:NSZeroSize];
+        tile.hasPreview = YES;
         tile.requestedEdge = MAX(tile.requestedEdge, asset.plan.edge);
         if (!contact) {
             hgb_Tile *tiles = board->_geometry.mutableBytes;
