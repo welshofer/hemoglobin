@@ -132,6 +132,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     NSArray<NSURL *> *_files;
     NSMutableArray<NSURL *> *_access;
     NSOperation *_request;
+    NSUInteger _canvasRevision;
     HGBAsset *_asset;
     NSView *_stage;
     NSStackView *_message;
@@ -438,20 +439,23 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     if (_board || _viewer.kind != hgb_Kind_Image) return;
     [self updateControls];
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(refine) object:nil];
-    if ([_asset needsDetail:_canvas.target]) {
+    // Cancellation alone cannot revoke a finished read awaiting delivery on the main queue.
+    _canvasRevision++;
+    [_request cancel];
+    if ([_asset needsResamplingForTarget:_canvas.target]) {
         [self performSelector:@selector(refine) withObject:nil afterDelay:0.09];
     }
 }
 
 - (void)refine {
-    [_request cancel];
     uint64_t ticket = _viewer.ticket;
+    NSUInteger revision = _canvasRevision;
     __weak HGBWindow *weakSelf = self;
-    _request = [_reader read:_files[_viewer.file] target:_canvas.target mode:HGBDisplay completion:^(HGBAsset *asset, NSError *error) {
+    _request = [_reader read:_files[_viewer.file] target:_canvas.target mode:HGBRefine completion:^(HGBAsset *asset, NSError *error) {
         HGBWindow *owner = weakSelf;
-        if (!owner || owner.viewer.ticket != ticket) return;
+        if (!owner || owner.viewer.ticket != ticket || owner.board || owner->_canvasRevision != revision) return;
         if (!asset.image) {
-            owner.window.subtitle = error.localizedDescription ?: @"Could not load more detail.";
+            owner.window.subtitle = error.localizedDescription ?: @"Could not resize the preview.";
             return;
         }
         owner->_asset = asset;

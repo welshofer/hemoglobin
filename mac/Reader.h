@@ -10,7 +10,7 @@ typedef struct {
     double zoom;
 } HGBTarget;
 
-typedef NS_ENUM(NSUInteger, HGBRead) { HGBDisplay, HGBPreload, HGBThumbnail, HGBPage };
+typedef NS_ENUM(NSUInteger, HGBRead) { HGBDisplay, HGBPreload, HGBThumbnail, HGBPage, HGBRefine };
 
 @interface HGBAsset : NSObject
 @property (nonatomic, readonly) CGImageRef image;
@@ -19,7 +19,7 @@ typedef NS_ENUM(NSUInteger, HGBRead) { HGBDisplay, HGBPreload, HGBThumbnail, HGB
 @property (nonatomic, readonly) NSUInteger pages;
 @property (nonatomic, readonly) unsigned long long bytes;
 @property (nonatomic, readonly) NSString *format;
-- (BOOL)needsDetail:(HGBTarget)target;
+- (BOOL)needsResamplingForTarget:(HGBTarget)target;
 @end
 
 typedef void (^HGBCompletion)(HGBAsset *asset, NSError *error);

@@ -190,7 +190,9 @@ sidebar with covers.
   GIF, WebP, and supported camera RAW formats. Only the first raster frame is
   shown. SVG uses the system image renderer, with a 16 MiB source limit.
 - Image requests follow the viewport and display scale. Zooming can request
-  more detail after the gesture settles. The request cap is 8,192 pixels on
+  more detail after the gesture settles. In Fit, if the required long edge
+  drops to half the current decode or less, the reader swaps in a smaller
+  bitmap without clearing the image. The request cap is 8,192 pixels on
   the long side and about 16.8 megapixels. **Reduced preview** means the
   requested zoom would exceed the available detail. Images larger than
   512 megapixels or 1,000,000 pixels on one side are refused.
