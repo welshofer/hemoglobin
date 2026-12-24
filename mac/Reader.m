@@ -26,11 +26,12 @@ static BOOL FirstOccurrence(NSMutableSet<NSString *> *seen, NSURL *url) {
 
 // Only expand directories the user actually selected. Opening one photo is not
 // permission to enumerate its siblings.
-static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NSError **error) {
+static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSProgress *scan, NSString **folder, NSError **error) {
     NSMutableArray<NSURL *> *files = [NSMutableArray array];
     NSMutableSet<NSString *> *seen = inputs.count > 1 ? [NSMutableSet set] : nil;
     NSMutableDictionary<NSString *, NSNumber *> *formats = [NSMutableDictionary dictionary];
     for (NSURL *url in inputs) {
+        if (scan.cancelled) return nil;
         if (!url.isFileURL) {
             *error = Problem(@"Choose a local image, PDF, or folder.");
             return nil;
@@ -42,12 +43,23 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NS
             continue;
         }
         *folder = inputs.count == 1 ? url.lastPathComponent : @"Selected folders";
-        NSArray *entries = [NSFileManager.defaultManager contentsOfDirectoryAtURL:url
-            includingPropertiesForKeys:@[NSURLIsRegularFileKey] options:NSDirectoryEnumerationSkipsHiddenFiles error:error];
-        if (!entries) return nil;
+        __block NSError *scanError = nil;
+        NSDirectoryEnumerator<NSURL *> *entries = [NSFileManager.defaultManager enumeratorAtURL:url
+            includingPropertiesForKeys:@[NSURLIsRegularFileKey]
+            options:NSDirectoryEnumerationSkipsHiddenFiles | NSDirectoryEnumerationSkipsSubdirectoryDescendants
+            errorHandler:^BOOL(NSURL *entry, NSError *problem) {
+                scanError = problem;
+                return NO;
+            }];
+        if (!entries) {
+            *error = scanError ?: Problem(@"The selected folder could not be read.");
+            return nil;
+        }
         NSMutableArray<NSURL *> *batch = [NSMutableArray array];
-        for (NSURL *entry in entries) {
+        while (!scan.cancelled) {
             @autoreleasepool {
+                NSURL *entry = entries.nextObject;
+                if (!entry) break;
                 NSString *ext = entry.pathExtension.lowercaseString;
                 if (!ext.length) continue;
                 if (!formats[ext]) {
@@ -56,10 +68,15 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NS
                 }
                 if (!formats[ext].boolValue) continue;
                 NSNumber *regular = nil;
-                if (![entry getResourceValue:&regular forKey:NSURLIsRegularFileKey error:error]) return nil;
+                if (![entry getResourceValue:&regular forKey:NSURLIsRegularFileKey error:&scanError]) {
+                    if (!scanError) scanError = Problem(@"A folder entry could not be inspected.");
+                    break;
+                }
                 if (regular.boolValue && FirstOccurrence(seen, entry)) [batch addObject:entry];
             }
         }
+        if (scan.cancelled) return nil;
+        if (scanError) { *error = scanError; return nil; }
         [batch sortUsingComparator:^NSComparisonResult(NSURL *left, NSURL *right) {
             return [left.lastPathComponent localizedStandardCompare:right.lastPathComponent];
         }];
@@ -226,6 +243,7 @@ NSSize HGBPDFCropSize(PDFPage *page) {
 @end
 
 @implementation HGBReader {
+    NSProgress *_collection;
     NSOperationQueue *_display;
     NSOperationQueue *_background;
     NSCache<NSURL *, HGBAsset *> *_frames;
@@ -254,12 +272,17 @@ NSSize HGBPDFCropSize(PDFPage *page) {
 }
 
 - (void)collect:(NSArray<NSURL *> *)urls completion:(void (^)(NSArray<NSURL *> *, NSString *, NSError *))completion {
+    if (!_collection) _collection = [NSProgress discreteProgressWithTotalUnitCount:-1];
+    NSProgress *scan = _collection;
     [_display addOperationWithBlock:^{
         @autoreleasepool {
             NSError *error = nil;
             NSString *folder = nil;
-            NSArray *files = Collect(urls, &folder, &error);
-            dispatch_async(dispatch_get_main_queue(), ^{ completion(files, folder, error); });
+            NSArray *files = Collect(urls, scan, &folder, &error);
+            if (scan.cancelled) return;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!scan.cancelled) completion(files, folder, error);
+            });
         }
     }];
 }
@@ -335,6 +358,8 @@ NSSize HGBPDFCropSize(PDFPage *page) {
 }
 
 - (void)cancelAll {
+    [_collection cancel];
+    _collection = nil;
     [_display cancelAllOperations];
     [_background cancelAllOperations];
     [self cancelPreloads];

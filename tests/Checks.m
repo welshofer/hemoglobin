@@ -212,6 +212,28 @@ static HGBAsset *Read(NSURL *url, HGBRead mode, BOOL shouldOpen) {
     return ReadAt([HGBReader new], url, target, mode, shouldOpen);
 }
 
+static void CheckCollection(NSURL *folder, NSURL *first, NSURL *second) {
+    HGBReader *reader = [HGBReader new];
+    __block BOOL stale = NO, finished = NO;
+    [reader collect:@[folder] completion:^(NSArray *files, NSString *name, NSError *error) { stale = YES; }];
+    [[reader valueForKey:@"display"] waitUntilAllOperationsAreFinished];
+    [reader cancelAll];
+    [reader collect:@[folder, second] completion:^(NSArray *files, NSString *name, NSError *error) {
+        Check(!error && files.count == 2 && [HGBFileKey(files[0]) isEqual:HGBFileKey(first)] &&
+              [HGBFileKey(files[1]) isEqual:HGBFileKey(second)], @"Shallow scan changed order or membership");
+        finished = YES;
+    }];
+    WaitFor(^BOOL{ return finished; }, @"collecting after cancellation");
+    Check(!stale, @"A cancelled collection delivered its queued result");
+    finished = NO;
+    [reader collect:@[[folder URLByAppendingPathComponent:@"absent.pdf"]]
+         completion:^(NSArray *files, NSString *name, NSError *error) {
+        Check(!files && error, @"Missing input was silently discarded");
+        finished = YES;
+    }];
+    WaitFor(^BOOL{ return finished; }, @"missing input error");
+}
+
 static void CheckPhotoPreload(NSURL *photo) {
     HGBReader *reader = [HGBReader new];
     HGBTarget large = {{3200, 2200}, 2, 0};
@@ -1721,6 +1743,8 @@ static void Run(NSURL *dir, BOOL snapshots) {
                             encoding:NSUTF8StringEncoding error:nil], @"Cannot write sibling");
     Check([fm createDirectoryAtURL:[set URLByAppendingPathComponent:@"sub.png"] withIntermediateDirectories:NO
                         attributes:nil error:nil], @"Cannot create misleading subfolder");
+    Image([set URLByAppendingPathComponent:@"sub.png/inside.png"], UTTypePNG, 48, 48, 1);
+    CheckCollection(set, rotated, second);
     NSURL *bad = [dir URLByAppendingPathComponent:@"broken.png"];
     Check([@"not an image" writeToURL:bad atomically:YES encoding:NSUTF8StringEncoding error:nil], @"Cannot write invalid file");
     HGBAsset *thumb = Read(photo, HGBThumbnail, YES);
