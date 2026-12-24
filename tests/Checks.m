@@ -1053,17 +1053,33 @@ static void CheckRenames(NSURL *dir, BOOL snapshots) {
     WaitFor(^BOOL{ return review.batch != nil; }, @"reviewing paper names");
     NSView *view = review.window.contentView;
     Check(Button(view, @"Rename 2 PDFs").enabled, @"Only eligible arXiv downloads should start checked");
+    NSTableView *table = [review valueForKey:@"table"];
+    NSButton *proposals = Button(view, @"Show Proposals Only");
+    [proposals performClick:nil];
+    Check(table.numberOfRows == 3 && HasText(view, @"2 of 3 selected"), @"Review did not isolate eligible proposals");
+    for (NSInteger row = 0; row < table.numberOfRows; row++) {
+        NSButton *check = [table viewAtColumn:0 row:row makeIfNecessary:YES];
+        if (check.state == NSControlStateValueOff) [check performClick:nil];
+    }
+    [proposals performClick:nil];
+    Check(table.numberOfRows == (NSInteger)review.batch.papers.count && Button(view, @"Rename 3 PDFs").enabled &&
+          [fm fileExistsAtPath:first.path] && !moves, @"Filtering changed the files or lost a selected proposal");
+    for (HGBRenameItem *paper in review.batch.papers)
+        Check(paper.selected == (paper.state == HGBNameReady), @"Filtered checkbox changed an unrelated row");
     [Button(view, @"None") performClick:nil];
     Check(!Button(view, @"Rename 0 PDFs").enabled, @"No selection should disable apply");
     [Button(view, @"Select All") performClick:nil];
     Check(Button(view, @"Rename 3 PDFs").enabled, @"Non-arXiv candidates were not offered");
     [Button(view, @"arXiv Only") performClick:nil];
+    [proposals performClick:nil];
     if (snapshots) {
         review.window.subtitle = folder.lastPathComponent;
         Snapshot(review, [dir URLByAppendingPathComponent:@"Rename.png"], NO);
     }
     [Button(view, @"Rename 2 PDFs") performClick:nil];
     WaitFor(^BOOL{ return moves == 2; }, @"applying reviewed names");
+    Check(proposals.hidden && table.numberOfRows == (NSInteger)review.batch.papers.count,
+          @"A filtered review hid rename outcomes");
     Check([bytes isEqualToData:[NSData dataWithContentsOfURL:to]], @"The PDF contents changed");
     Check([reading.window.title isEqualToString:filename],
           [NSString stringWithFormat:@"Expected %@ in viewer, got %@ (%@)", filename, reading.window.title, reading.window.representedURL]);

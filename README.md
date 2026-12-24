@@ -62,7 +62,9 @@ Without installing, invoke `target/Hemoglobin.app/Contents/MacOS/hgb` directly.
 Choose **File → Rename PDFs in Folder…** and select a folder. Review the
 current name, proposed name and source for each file. If the folder includes
 arXiv-style downloads, only those are checked by default. Use the checkboxes,
-**Select All**, **arXiv Only** or **None** to adjust the selection. Click
+**Select All**, **arXiv Only** or **None** to adjust the selection.
+**Show Proposals Only** hides skipped rows without changing which files
+are checked. The full list returns when the operation finishes. Click
 **Rename** to apply it. **Undo Renames** is available in the same window
 until you close it; it won't overwrite a file that took the original name.
 
