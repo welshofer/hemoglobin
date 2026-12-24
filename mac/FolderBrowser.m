@@ -41,6 +41,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 }
 
 @interface HGBDocuments : NSCollectionView
+@property (nonatomic, weak) HGBFolderBrowser *browser;
 @end
 
 @implementation HGBDocuments {
@@ -48,6 +49,20 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 }
 - (void)refreshSelection {
     for (NSIndexPath *path in self.selectionIndexPaths) [self itemAtIndexPath:path].view.needsDisplay = YES;
+}
+
+- (void)keyDown:(NSEvent *)event {
+    NSString *text = event.charactersIgnoringModifiers;
+    unichar key = text.length ? [text characterAtIndex:0] : 0;
+    NSEventModifierFlags modifiers = NSEventModifierFlagCommand | NSEventModifierFlagOption |
+        NSEventModifierFlagControl | NSEventModifierFlagShift;
+    if ((key == NSCarriageReturnCharacter || key == NSEnterCharacter) && !(event.modifierFlags & modifiers)) {
+        void (^read)(void) = self.browser.onRead;
+        if (read && self.selectionIndexPaths.count) read();
+        else NSBeep();
+        return;
+    }
+    [super keyDown:event];
 }
 
 - (BOOL)becomeFirstResponder {
@@ -355,7 +370,9 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     scroll.autohidesScrollers = YES;
     scroll.drawsBackground = NO;
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
-    _documents = [[HGBDocuments alloc] initWithFrame:scroll.bounds];
+    HGBDocuments *documents = [[HGBDocuments alloc] initWithFrame:scroll.bounds];
+    documents.browser = self;
+    _documents = documents;
     _documents.collectionViewLayout = DocumentLayout(YES);
     _documents.backgroundColors = @[NSColor.clearColor];
     _documents.autoresizingMask = NSViewWidthSizable;
@@ -482,6 +499,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 - (void)stop {
     [_progress cancel];
     self.onSelect = nil;
+    self.onRead = nil;
 }
 
 - (void)updateFileNames:(NSDictionary<NSString *,NSURL *> *)moves {

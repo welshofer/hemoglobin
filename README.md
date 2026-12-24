@@ -136,7 +136,9 @@ how many files match in this category. With no results, **Clear Filter**
 restores the list and the current selection. Typing
 doesn't move the reader, even when nothing matches. If the same results
 remain in order, their covers stay in place. Return opens the first
-match; Escape clears the filter. Changing categories also clears the text.
+match; Escape clears the filter. With a grid or list item selected, press
+Return to move keyboard focus into the reader and page through the document.
+Changing categories also clears the text.
 File shortcuts still navigate the entire active category.
 
 Changing the category keeps the current PDF, page and zoom if it still matches.

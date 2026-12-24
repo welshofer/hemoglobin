@@ -1421,6 +1421,17 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     Check(reader.viewer.file == 8, [NSString stringWithFormat:@"Expected original index 8, got %llu after %@",
           reader.viewer.file, browser.filterField.stringValue]);
     WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 8; }, @"open filtered result");
+    uint64_t resultTicket = reader.viewer.ticket;
+    NSMenuItem *nextPage = [[NSApp.mainMenu itemWithTitle:@"Go"].submenu itemWithTitle:@"Next"];
+    Check(browser.hasBrowserFocus && ![(id<NSMenuItemValidation>)reader validateMenuItem:nextPage],
+          @"The page shortcut took over document browsing");
+    [browser.documents keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+        timestamp:0 windowNumber:reader.window.windowNumber context:nil characters:@"\r" charactersIgnoringModifiers:@"\r"
+        isARepeat:NO keyCode:36]];
+    Check(!browser.hasBrowserFocus && [(id<NSMenuItemValidation>)reader validateMenuItem:nextPage] &&
+          [NSApp sendAction:nextPage.action to:reader from:nextPage], @"Return did not hand navigation to the reader");
+    Check(reader.viewer.page == 1 && reader.viewer.ticket == resultTicket && [browser.documents numberOfItemsInSection:0] == 1,
+          @"Keyboard handoff reopened the paper or cleared the filter");
     NSMenuItem *filename = [sort itemWithTitle:@"Filename"];
     [NSApp sendAction:filename.action to:reader from:filename];
     FindCommand(reader, @"Filter Documents…");
