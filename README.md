@@ -127,7 +127,8 @@ used by the file navigation shortcuts, even after a rename.
 
 Press **⇧⌘F** to narrow the documents pane by title, PDF author or filename.
 When available, the author appears in the cover tooltip. Typing
-doesn't move the reader, even when nothing matches. Return opens the first
+doesn't move the reader, even when nothing matches. If the same results
+remain in order, their covers stay in place. Return opens the first
 match; Escape clears the filter. Changing categories also clears the text.
 File shortcuts still navigate the entire active category.
 

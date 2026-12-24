@@ -1172,9 +1172,23 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     NSView *match = browser.documents.visibleItems.firstObject.view;
     Check([match.accessibilityLabel containsString:@"A. Rivera"] && [match.toolTip containsString:@"2410.01234v2.pdf"] &&
           reader.viewer.ticket == filterTicket, @"Author filter lost metadata, filename or reader");
+    NSOperation *coverJob = [browser.documents.visibleItems.firstObject valueForKey:@"request"];
     [filter selectAll:nil];
     [filter insertText:@"2410.01234" replacementRange:filter.selectedRange];
+    [browser.filterField sendAction:browser.filterField.action to:browser.filterField.target];
     WaitFor(^BOOL{ return [browser.documents numberOfItemsInSection:0] == 1; }, @"filter by filename");
+    [browser.documents layoutSubtreeIfNeeded];
+    Check(coverJob && browser.documents.visibleItems.firstObject.view == match &&
+          [browser.documents.visibleItems.firstObject valueForKey:@"request"] == coverJob,
+          @"An equivalent filter replaced its visible thumbnail");
+    [filter selectAll:nil];
+    [filter insertText:@"lenses in winter" replacementRange:filter.selectedRange];
+    WaitFor(^BOOL{ return [browser.documents.visibleItems.firstObject.representedObject isEqual:browser.files[2]]; },
+            @"different single-result filter");
+    [filter selectAll:nil];
+    [filter insertText:@"2410.01234" replacementRange:filter.selectedRange];
+    WaitFor(^BOOL{ return [browser.documents.visibleItems.firstObject.representedObject isEqual:browser.files[8]]; },
+            @"restoring the opaque filename");
     browser.presentation.selectedSegment = 1;
     [browser.presentation sendAction:browser.presentation.action to:browser.presentation.target];
     Check([browser.documents numberOfItemsInSection:0] == 1, @"List mode lost the document filter");
