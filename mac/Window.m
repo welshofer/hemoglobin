@@ -565,6 +565,8 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     }];
 }
 
+static const NSEdgeInsets PDFMargins = {9, 18, 9, 18};
+
 - (void)showPDF:(PDFDocument *)document {
     if (!_pdfView) {
         _pdfView = [[HGBPDFView alloc] initWithFrame:_body.bounds];
@@ -572,7 +574,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
         _pdfView.delegate = self;
         _pdfView.displaysAsBook = NO;
         _pdfView.displaysPageBreaks = YES;
-        _pdfView.pageBreakMargins = NSEdgeInsetsMake(9, 18, 9, 18);
+        _pdfView.pageBreakMargins = PDFMargins;
         _pdfView.backgroundColor = NSColor.underPageBackgroundColor;
         [_body addSubview:_pdfView];
         for (NSString *name in @[PDFViewPageChangedNotification, PDFViewScaleChangedNotification]) {
@@ -600,6 +602,23 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     if (index == 0) [self revealPDFStart];
     _changingMode = NO;
     if (!_browser.hasBrowserFocus) [self.window makeFirstResponder:_pdfView];
+}
+
+- (IBAction)togglePageBreaks:(id)sender {
+    if (![self enabled:@selector(togglePageBreaks:) tag:0]) return;
+    PDFPage *page = [_asset.pdf pageAtIndex:_viewer.page];
+    NSPoint center = NSMakePoint(NSMidX(_pdfView.bounds), NSMidY(_pdfView.bounds));
+    NSPoint anchor = [_pdfView convertPoint:center toPage:page];
+    _changingMode = YES;
+    _pdfView.displaysPageBreaks = !_pdfView.displaysPageBreaks;
+    if (_pdfView.displaysPageBreaks) _pdfView.pageBreakMargins = PDFMargins;
+    [_pdfView layoutDocumentView];
+    NSView *document = _pdfView.documentView;
+    NSPoint point = [document convertPoint:[_pdfView convertPoint:anchor fromPage:page] fromView:_pdfView];
+    NSRect visible = document.visibleRect;
+    [document scrollPoint:NSMakePoint(point.x - NSWidth(visible) / 2, point.y - NSHeight(visible) / 2)];
+    _changingMode = NO;
+    [self updateControls];
 }
 
 - (void)revealPDFStart {
@@ -1337,6 +1356,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 - (void)applyPercent:(NSMenuItem *)sender { [self zoomTo:sender.tag / 100.0]; }
 
 - (BOOL)enabled:(SEL)action tag:(NSInteger)tag {
+    if (action == @selector(togglePageBreaks:)) return !_board && _asset.pdf;
     if (action == @selector(openSeparately:))
         return _asset && (_browser || _files.count > 1) && self.fileIndex < _files.count && !self.window.attachedSheet;
     if (action == @selector(filterDocuments:)) return _browser != nil;
@@ -1382,6 +1402,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(togglePageBreaks:)) item.state = _asset.pdf && _pdfView.displaysPageBreaks;
     if (item.action == @selector(toggleMatchCase:)) {
         item.state = _matchCase;
         return _findField != nil;
