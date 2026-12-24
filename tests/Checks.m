@@ -196,6 +196,18 @@ static HGBAsset *Read(NSURL *url, HGBRead mode, BOOL shouldOpen) {
     return ReadAt([HGBReader new], url, target, mode, shouldOpen);
 }
 
+static void CheckPhotoPreload(NSURL *photo) {
+    HGBReader *reader = [HGBReader new];
+    HGBTarget large = {{3200, 2200}, 2, 0};
+    HGBTarget small = {{436, 336}, 2, 0};
+    HGBAsset *neighbor = ReadAt(reader, photo, small, HGBPreload, YES);
+    ReadAt(reader, photo, large, HGBPreload, NO);
+    Check(ReadAt(reader, photo, small, HGBDisplay, YES) == neighbor, @"Lost the reusable adjacent preview");
+    HGBAsset *visible = ReadAt(reader, photo, large, HGBDisplay, YES);
+    Check(CGImageGetBytesPerRow(visible.image) * CGImageGetHeight(visible.image) > 48 * 1024 * 1024,
+          @"The preload budget reduced visible photo detail");
+}
+
 static void CheckCachedFit(NSURL *photo) {
     HGBReader *reader = [HGBReader new];
     HGBTarget manual = {{936,636}, 2, 0.5};
@@ -1308,6 +1320,7 @@ static void Run(NSURL *dir, BOOL snapshots) {
     HGBAsset *fitted = Read(photo, HGBDisplay, YES);
     Check(fitted.plan.pixels.w == 6000 && CGImageGetWidth(fitted.image) >= 1800 &&
           CGImageGetWidth(fitted.image) < 2000, @"24 MP photo wasn't sampled to the Retina viewport");
+    @autoreleasepool { CheckPhotoPreload(photo); }
     CheckCachedFit(photo);
     HGBAsset *oriented = Read(rotated, HGBDisplay, YES);
     Check(oriented.plan.pixels.w == 80 && oriented.plan.pixels.h == 160 &&
