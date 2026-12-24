@@ -360,6 +360,15 @@ static void CheckToolbar(HGBWindow *window) {
     NSMenuItem *preset = [scale.menu itemWithTitle:@"125%"];
     Check([NSApp sendAction:preset.action to:preset.target from:preset] &&
           fabs(window.pdfView.scaleFactor - 1.25) < 0.001, @"Zoom preset did not resize the PDF");
+    NSMenuItem *custom = [scale.menu itemWithTitle:@"Custom Zoom…"];
+    Check(custom && [NSApp sendAction:custom.action to:custom.target from:custom], @"No custom zoom command");
+    WaitFor(^BOOL{ return [window.window.attachedSheet.firstResponder isKindOfClass:NSTextView.class]; }, @"zoom editor");
+    editor = (NSTextView *)window.window.attachedSheet.firstResponder;
+    [editor selectAll:nil];
+    [editor insertText:@"137" replacementRange:editor.selectedRange];
+    [editor insertNewline:nil];
+    WaitFor(^BOOL{ return !window.window.attachedSheet && fabs(window.pdfView.scaleFactor - 1.37) < 0.001; }, @"137% zoom");
+    Check([scale.title isEqual:@"137%"] && !window.pdfView.autoScales, @"The custom percentage did not update");
     NSMenuItem *fit = [scale.menu itemWithTitle:@"Zoom to Fit"];
     Check([NSApp sendAction:fit.action to:fit.target from:fit] && window.pdfView.autoScales &&
           [scale.title containsString:@"Fit"], @"The zoom menu could not return to fit");
@@ -494,6 +503,15 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     Check(pdf.board.zoom == 1 && !pdf.board.fitting, @"Contact sheet scale did not reset");
     Choose(pdf, @"Zoom to Fit");
     Check(pdf.board.fitting, @"Contact sheet did not restore auto-fit");
+    NSMenuItem *custom = [[[view itemWithTitle:@"Zoom Levels"] submenu] itemWithTitle:@"Custom Zoom…"];
+    Check(custom && [NSApp sendAction:custom.action to:pdf from:custom], @"View menu lacks custom zoom");
+    WaitFor(^BOOL{ return [pdf.window.attachedSheet.firstResponder isKindOfClass:NSTextView.class]; }, @"sheet zoom");
+    NSTextField *zoomField = (NSTextField *)[(NSTextView *)pdf.window.attachedSheet.firstResponder delegate];
+    Check(![zoomField.formatter getObjectValue:NULL forString:@"251" errorDescription:nil] &&
+          ![zoomField.formatter getObjectValue:NULL forString:@"49" errorDescription:nil], @"Contact zoom range was ignored");
+    [pdf.window endSheet:pdf.window.attachedSheet returnCode:NSAlertSecondButtonReturn];
+    WaitFor(^BOOL{ return !pdf.window.attachedSheet; }, @"cancelling custom zoom");
+    Check(pdf.board.fitting, @"Cancelling a custom zoom exited automatic fit");
     [pdf.board selectIndex:7];
     pdf.board.finish(NO);
     CheckLayout(pdf, 1);
