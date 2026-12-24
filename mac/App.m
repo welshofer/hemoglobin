@@ -95,6 +95,7 @@ static void FileStep(NSMenu *menu, NSString *title, unichar arrow, unichar pageK
     sheet.keyEquivalentModifierMask = optionCommand;
     [view addItemWithTitle:@"Show Page Breaks" action:@selector(togglePageBreaks:) keyEquivalent:@""];
     [view addItemWithTitle:@"Show Cover Page Separately" action:@selector(toggleCover:) keyEquivalent:@""];
+    [view addItemWithTitle:@"Show Spreads Right to Left" action:@selector(toggleRightToLeft:) keyEquivalent:@""];
     [view addItem:NSMenuItem.separatorItem];
     [view addItemWithTitle:@"Actual Size" action:@selector(actualSize:) keyEquivalent:@"0"];
     [view addItemWithTitle:@"Zoom to Fit" action:@selector(fit:) keyEquivalent:@"9"];

@@ -505,6 +505,11 @@ static void CheckFind(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
           pdf.mode == hgb_Mode_Single && pdf.pdfView.scaleFactor == 1, @"Closing Find changed reading state");
 }
 
+static CGFloat PageCenterX(PDFView *view, NSUInteger index) {
+    PDFPage *page = [view.document pageAtIndex:index];
+    return NSMidX([view convertRect:[page boundsForBox:view.displayBox] fromPage:page]);
+}
+
 static CGFloat PageGap(PDFView *view) {
     NSUInteger last = view.document.pageCount - 1;
     PDFPage *first = [view.document pageAtIndex:last - 1], *second = [view.document pageAtIndex:last];
@@ -549,6 +554,10 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     WaitFor(^BOOL{ return pdf.pdfView.visiblePages.count == 2; }, @"second page of the first pair");
     if (snapshots) Snapshot(pdf, [dir URLByAppendingPathComponent:@"Two.png"], YES);
     Check(pdf.viewer.page == 1, @"Switching to a spread lost its right-hand page");
+    Check(PageCenterX(pdf.pdfView, 0) < PageCenterX(pdf.pdfView, 1), @"Default spread direction changed");
+    Choose(pdf, @"Show Spreads Right to Left");
+    WaitFor(^BOOL{ return PageCenterX(pdf.pdfView, 0) > PageCenterX(pdf.pdfView, 1); }, @"right-to-left spread");
+    Check(pdf.viewer.page == 1 && pdf.pdfView.autoScales, @"Reversing a spread changed page or Fit");
     Choose(pdf, @"Show Cover Page Separately");
     NSTextField *position = (NSTextField *)Tool(pdf, @"Position").view;
     Check(pdf.pdfView.displaysAsBook && pdf.viewer.page == 1 && [position.stringValue isEqual:@"2–3 of 1000"],
@@ -561,6 +570,9 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     WaitFor(^BOOL{ return [pdf.pdfView.visiblePages containsObject:[pdf.pdfView.document pageAtIndex:2]]; },
             @"first book spread");
     Check(pdf.viewer.page == 1 && [position.stringValue isEqual:@"2–3 of 1000"], @"Skipped the first book spread");
+    Check(PageCenterX(pdf.pdfView, 1) > PageCenterX(pdf.pdfView, 2), @"Cover alignment reset spread direction");
+    Choose(pdf, @"Show Spreads Right to Left");
+    WaitFor(^BOOL{ return PageCenterX(pdf.pdfView, 1) < PageCenterX(pdf.pdfView, 2); }, @"restored book direction");
     Choose(pdf, @"Show Cover Page Separately");
     Check(!pdf.pdfView.displaysAsBook && pdf.viewer.page == 1 && [position.stringValue isEqual:@"1–2 of 1000"],
           @"Switching off book layout moved the selected page");

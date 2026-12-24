@@ -187,6 +187,8 @@ a spread (1–2, 3–4, …). Left/right move by a spread in Two Pages. Manual
 zoom carries across these layouts. For PDFs designed as a book, choose
 **View → Show Cover Page Separately** in Two Up. Page 1 stands alone, then
 pages 2–3 and 4–5 face each other. The setting lasts for that window.
+For right-bound PDFs, **View → Show Spreads Right to Left** places the
+earlier page on the right. Page numbers and navigation order don't change.
 
 Turn off **View → Show Page Breaks** to read across PDF page boundaries
 without gaps. Turn it back on to restore the original spacing in that window.
