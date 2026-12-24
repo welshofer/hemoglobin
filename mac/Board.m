@@ -344,11 +344,8 @@
     if (key == NSCarriageReturnCharacter || key == NSEnterCharacter || key == 27) {
         if (self.finish) self.finish(key == 27);
     } else if (_mode == hgb_Mode_Contact && (key == NSUpArrowFunctionKey || key == NSDownArrowFunctionKey)) {
-        if (key == NSUpArrowFunctionKey) {
-            if (_position.index >= _plan.columns) [self selectIndex:_position.index - _plan.columns];
-        } else {
-            [self selectIndex:MIN(_position.count - 1, _position.index + _plan.columns)];
-        }
+        NSUInteger next = hgb_contact_row(&_position, _plan.columns, key == NSDownArrowFunctionKey);
+        if (next != _position.index) [self selectIndex:next];
     } else {
         [super keyDown:event];
     }

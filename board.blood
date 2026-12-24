@@ -55,6 +55,15 @@ priv fn contact(count: u64, viewport: Size, requested: f64) -> Board {
     }
 }
 
+@export("hgb_contact_row")
+pub fn contact_row(pos: Position, columns: u64, down: bool) -> u64 {
+    if columns == 0 || pos.index >= pos.count { return pos.index }
+    if !down { return if pos.index >= columns { pos.index - columns } else { pos.index } }
+    let last = pos.count - 1
+    if pos.index / columns == last / columns { return pos.index }
+    pos.index + std.num.min(columns, last - pos.index)
+}
+
 priv fn source(tile: Tile, placeholder: Size) -> Size {
     if valid_size(tile.pixels) { tile.pixels } else { placeholder }
 }

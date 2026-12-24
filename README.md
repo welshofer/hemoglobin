@@ -249,7 +249,8 @@ zoom-out, visible cards keep their image until a smaller preview is ready.
 Pinch or use the
 zoom commands to change the card size (50–250%; 100% resets the standard
 size, fit adjusts the column count to the window). Click or use the arrow
-keys to select. The current card stays outlined when focus moves away, and
+keys to select. Up and Down move by row and stop at the first and last
+rows. The current card stays outlined when focus moves away, and
 VoiceOver can select a card with Press. Double-click or press Return to open the selection. Escape
 goes back without moving your original selection.
 
