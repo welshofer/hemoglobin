@@ -904,6 +904,15 @@ static void CheckInformation(HGBWindow *reader, NSString *detail) {
     NSView *view = reader.window.attachedSheet.contentView;
     Check(HasText(view, reader.window.representedURL.lastPathComponent) && HasText(view, detail),
           @"File Information is missing the active document's metadata");
+    if (reader.viewer.kind == hgb_Kind_Image) {
+        CGImageRef raster = reader.canvas.asset.image;
+        NSUInteger cost = CGImageGetBytesPerRow(raster) * CGImageGetHeight(raster);
+        Check(HasText(view, @"RGB") && HasText(view, @"Color profile") && HasText(view, @"Preview bitmap") &&
+              HasText(view, [NSByteCountFormatter stringFromByteCount:cost countStyle:NSByteCountFormatterCountStyleMemory]),
+              @"The sRGB photo inspector lost source color or reported the wrong bitmap cost");
+    } else {
+        Check(!HasText(view, @"Preview bitmap"), @"PDF information reported a photo bitmap");
+    }
     [Button(view, @"Done") performClick:nil];
     WaitFor(^BOOL{ return !reader.window.attachedSheet; }, @"dismissing information");
     Check(reader.viewer.page == page && scale == (reader.viewer.kind == hgb_Kind_Pdf ? reader.pdfView.scaleFactor : reader.canvas.zoom),

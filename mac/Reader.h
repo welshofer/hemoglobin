@@ -18,6 +18,9 @@ typedef NS_ENUM(NSUInteger, HGBRead) { HGBDisplay, HGBPreload, HGBThumbnail, HGB
 @property (nonatomic, readonly) PDFDocument *pdf;
 @property (nonatomic, readonly) NSUInteger pages;
 @property (nonatomic, readonly) unsigned long long bytes;
+@property (nonatomic, readonly) NSUInteger rasterBytes;
+@property (nonatomic, readonly) NSString *colorModel;
+@property (nonatomic, readonly) NSString *colorProfile;
 @property (nonatomic, readonly) NSString *format;
 - (BOOL)needsResamplingForTarget:(HGBTarget)target;
 @end
