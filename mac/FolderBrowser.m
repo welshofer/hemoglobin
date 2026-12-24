@@ -543,8 +543,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     _group = index;
     _files = [_allFiles objectsAtIndexes:_groups[index].members];
     _sorted = nil;
-    NSUInteger selected = [_files indexOfObject:current];
-    [self refreshDocuments:selected == NSNotFound ? 0 : selected];
+    [self refreshDocuments:[_files indexOfObject:current]];
     if (self.onSelect) self.onSelect(_files, _selected);
 }
 
@@ -623,7 +622,12 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     _documents.allowsEmptySelection = query.length > 0;
     [_documents reloadData];
     _syncing = NO;
-    [self selectDocument:index];
+    [self selectDocument:index == NSNotFound ? [self sourceIndexForRow:0] : index];
+}
+
+- (NSUInteger)sourceIndexForRow:(NSUInteger)row {
+    if (row >= _results.count) return NSNotFound;
+    return _results == _files ? row : [_files indexOfObject:_results[row]];
 }
 
 - (void)selectDocument:(NSUInteger)index {
@@ -690,8 +694,8 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 }
 
 - (void)chooseDocument:(NSUInteger)row {
-    if (_syncing || row >= _results.count) return;
-    NSUInteger index = _results == _files ? row : [_files indexOfObject:_results[row]];
+    if (_syncing) return;
+    NSUInteger index = [self sourceIndexForRow:row];
     if (index == _selected || index == NSNotFound) return;
     [self selectDocument:index];
     if (self.onSelect) self.onSelect(_files, _selected);

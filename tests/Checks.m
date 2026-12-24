@@ -1210,6 +1210,17 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     Check([fm moveItemAtURL:moved toURL:original error:nil], @"Cannot restore the sort fixture");
     [reader updateFileNames:@{HGBFileKey(moved): original}];
     Check(browser.documents.selectionIndexPaths.anyObject.item == 8, @"Filename order did not follow Undo");
+    browser.sortOrder = HGBMostPages;
+    SelectCategory(browser, @"Ecology");
+    WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf; }, @"opening the longest ecology paper");
+    Check(reader.viewer.file == 1 && [reader.window.title containsString:titles[7]] &&
+          browser.documents.selectionIndexPaths.count == 1 && browser.documents.selectionIndexPaths.anyObject.item == 0,
+          @"A sorted topic opened source index zero instead of its first displayed result");
+    [reader navigate:Command(hgb_Step_Next)];
+    uint64_t sortedTicket = reader.viewer.ticket;
+    SelectCategory(browser, @"All PDFs");
+    Check(reader.viewer.file == 7 && reader.viewer.page == 1 && reader.viewer.ticket == sortedTicket &&
+          browser.documents.selectionIndexPaths.anyObject.item == 1, @"A sorted category change lost the current paper");
     browser.sortOrder = HGBOriginalOrder;
     SelectCategory(browser, @"Photography");
     WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 0; }, @"restoring first document");
