@@ -179,8 +179,10 @@ compare the original dimensions with the current in-memory preview.
 Choose **Edit → Find…** to search selectable PDF text from the current page.
 Search ignores case, wraps at either end and stays within a page for each
 match. Press Return or Shift-Return to move between matches. Escape in the
-field or **Done** closes the row. Find reuses a separate PDF reader until
-you clear the query, dismiss Find or change files. It runs locally without OCR and is
+field or **Done** closes the row. Find reuses a separate PDF reader for hits.
+A miss releases that reader and stops further scans until the query changes.
+Clearing the field, dismissing Find or changing files also releases it.
+Search runs locally without OCR and is
 unavailable in Contact Sheet or if the PDF disallows text extraction.
 
 Click the zoom percentage to choose a preset or **Zoom to Fit**. **Fit**
