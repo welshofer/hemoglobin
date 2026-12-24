@@ -753,6 +753,12 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     }
 }
 
+- (IBAction)visitHistory:(id)sender {
+    if (![self enabled:@selector(visitHistory:) tag:[sender tag]]) return;
+    if ([sender tag]) [_pdfView goForward:sender];
+    else [_pdfView goBack:sender];
+}
+
 - (IBAction)navigate:(id)sender {
     hgb_Step step = (hgb_Step)[sender tag];
     if ([self movesBoard:step]) [_board selectIndex:[self boardDestination:step]];
@@ -1056,6 +1062,9 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 - (void)applyPercent:(NSMenuItem *)sender { [self zoomTo:sender.tag / 100.0]; }
 
 - (BOOL)enabled:(SEL)action tag:(NSInteger)tag {
+    if (action == @selector(visitHistory:))
+        return !_board && _asset.pdf && !_position.currentEditor && !_findField.currentEditor &&
+            (tag ? _pdfView.canGoForward : _pdfView.canGoBack);
     if (action == @selector(findInPDF:)) return !_board && _asset.pdf.allowsCopying;
     if (action == @selector(findMatch:)) return !_board && _asset.pdf.allowsCopying && _findField.stringValue.length;
     if (action == @selector(navigate:)) {
