@@ -13,6 +13,8 @@
     NSTextField *_status;
     NSStackView *_selection;
     NSButton *_apply, *_cancel, *_undo;
+    NSButton *_proposalsOnly;
+    NSArray<HGBRenameItem *> *_proposals;
     NSUInteger _selected;
 }
 
@@ -61,6 +63,9 @@
     _indicator = [NSProgressIndicator new];
     _indicator.observedProgress = _progress;
     _indicator.translatesAutoresizingMaskIntoConstraints = NO;
+    _proposalsOnly = [NSButton checkboxWithTitle:@"Show Proposals Only" target:self action:@selector(filterProposals:)];
+    _proposalsOnly.hidden = YES;
+    _proposalsOnly.translatesAutoresizingMaskIntoConstraints = NO;
     NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 948, 350)];
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     scroll.hasVerticalScroller = YES;
@@ -106,7 +111,7 @@
     _apply.bezelColor = [NSColor colorWithSRGBRed:0.84 green:0.06 blue:0.24 alpha:1];
     NSStackView *actions = [NSStackView stackViewWithViews:@[_undo, _cancel, _apply]];
     actions.translatesAutoresizingMaskIntoConstraints = NO;
-    for (NSView *child in @[_status, hint, _indicator, scroll, _selection, actions]) [root addSubview:child];
+    for (NSView *child in @[_status, hint, _indicator, _proposalsOnly, scroll, _selection, actions]) [root addSubview:child];
     [NSLayoutConstraint activateConstraints:@[
         [_status.topAnchor constraintEqualToAnchor:root.topAnchor constant:16],
         [_status.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:20],
@@ -115,6 +120,8 @@
         [_indicator.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-20],
         [_indicator.centerYAnchor constraintEqualToAnchor:_status.centerYAnchor],
         [_indicator.widthAnchor constraintEqualToConstant:190],
+        [_proposalsOnly.trailingAnchor constraintEqualToAnchor:_indicator.trailingAnchor],
+        [_proposalsOnly.centerYAnchor constraintEqualToAnchor:_status.centerYAnchor],
         [scroll.topAnchor constraintEqualToAnchor:hint.bottomAnchor constant:16],
         [scroll.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:16],
         [scroll.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-16],
@@ -143,18 +150,31 @@
             }
             self->_selection.hidden = NO;
             BOOL arxiv = NO;
+            NSMutableArray *ready = [NSMutableArray array];
             for (HGBRenameItem *row in batch.papers) {
-                if (row.arxivDownload) { arxiv = YES; break; }
+                if (row.arxivDownload) arxiv = YES;
+                if (row.state == HGBNameReady) [ready addObject:row];
             }
+            self->_proposals = ready;
+            self->_proposalsOnly.hidden = !ready.count || ready.count == batch.papers.count;
             [self selectGroup:self->_selection.arrangedSubviews[arxiv ? 1 : 0]];
         });
     });
 }
 
-- (NSInteger)numberOfRowsInTableView:(NSTableView *)table { return _working ? 0 : _batch.papers.count; }
+- (NSArray<HGBRenameItem *> *)rows {
+    return _proposalsOnly.state == NSControlStateValueOn ? _proposals : _batch.papers;
+}
+
+- (void)filterProposals:(id)sender {
+    [_table reloadData];
+    [self showCount];
+}
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)table { return _working ? 0 : self.rows.count; }
 
 - (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)index {
-    HGBRenameItem *paper = _batch.papers[index];
+    HGBRenameItem *paper = self.rows[index];
     NSInteger field = column.identifier.integerValue;
     if (field == 0) {
         NSButton *check = [table makeViewWithIdentifier:column.identifier owner:self];
@@ -162,7 +182,6 @@
             check = [NSButton checkboxWithTitle:@"" target:self action:@selector(toggle:)];
             check.identifier = column.identifier;
         }
-        check.tag = index;
         check.accessibilityLabel = [@"Rename " stringByAppendingString:paper.original.lastPathComponent];
         check.enabled = !_finished && paper.state == HGBNameReady;
         check.state = paper.selected ? NSControlStateValueOn : NSControlStateValueOff;
@@ -205,14 +224,18 @@
 }
 
 - (void)toggle:(NSButton *)sender {
-    HGBRenameItem *paper = _batch.papers[sender.tag];
-    paper.selected = sender.state == NSControlStateValueOn;
+    NSInteger row = [_table rowForView:sender];
+    if (_working || _finished || row < 0 || (NSUInteger)row >= self.rows.count) return;
+    HGBRenameItem *paper = self.rows[row];
+    BOOL selected = sender.state == NSControlStateValueOn;
+    if (paper.state != HGBNameReady || paper.selected == selected) return;
+    paper.selected = selected;
     if (paper.selected) _selected++; else _selected--;
     [self showCount];
 }
 
 - (void)showCount {
-    _status.stringValue = [NSString stringWithFormat:@"%lu of %lu selected", _selected, _batch.papers.count];
+    _status.stringValue = [NSString stringWithFormat:@"%lu of %lu selected", _selected, self.rows.count];
     _apply.title = [NSString stringWithFormat:@"Rename %lu PDF%@", _selected, _selected == 1 ? @"" : @"s"];
     _apply.enabled = _selected > 0;
 }
@@ -223,6 +246,9 @@
 - (void)move:(BOOL)undo {
     if (_working || !_batch || (undo ? !_finished : (_finished || !_selected))) return;
     _working = YES;
+    _proposalsOnly.hidden = YES;
+    _proposalsOnly.state = NSControlStateValueOff;
+    _proposals = nil;
     _selection.hidden = _undo.hidden = _apply.hidden = YES;
     _cancel.enabled = NO;
     _status.stringValue = undo ? @"Restoring names…" : @"Renaming PDFs…";
