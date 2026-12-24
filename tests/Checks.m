@@ -246,6 +246,28 @@ static void CheckPhotoPreload(NSURL *photo) {
           @"The preload budget reduced visible photo detail");
 }
 
+static void CheckReplacedFile(NSURL *dir) {
+    NSURL *file = [dir URLByAppendingPathComponent:@"Replaced.png"];
+    Image(file, UTTypePNG, 320, 180, 1);
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSDictionary *stamp = @{NSFileModificationDate: [NSDate dateWithTimeIntervalSince1970:1700000000]};
+    Check([fm setAttributes:stamp ofItemAtPath:file.path error:nil], @"Cannot set the cache fixture date");
+    NSDictionary *before = [fm attributesOfItemAtPath:file.path error:nil];
+    HGBReader *reader = [HGBReader new];
+    HGBTarget size = {{128, 128}, 1, 0};
+    HGBAsset *frame = ReadAt(reader, file, size, HGBDisplay, YES);
+    HGBAsset *thumb = ReadAt(reader, file, size, HGBThumbnail, YES);
+    Check(ReadAt(reader, file, size, HGBDisplay, YES) == frame &&
+          ReadAt(reader, file, size, HGBThumbnail, YES) == thumb, @"Unchanged images were not reused");
+    Check([[NSMutableData dataWithLength:before.fileSize] writeToURL:file atomically:YES] &&
+          [fm setAttributes:stamp ofItemAtPath:file.path error:nil], @"Cannot replace the cached image");
+    NSDictionary *after = [fm attributesOfItemAtPath:file.path error:nil];
+    Check(before.fileSystemFileNumber != after.fileSystemFileNumber && before.fileSize == after.fileSize &&
+          [before.fileModificationDate isEqual:after.fileModificationDate], @"Replacement did not isolate file identity");
+    ReadAt(reader, file, size, HGBDisplay, NO);
+    ReadAt(reader, file, size, HGBThumbnail, NO);
+}
+
 static void CheckCachedFit(NSURL *photo) {
     HGBReader *reader = [HGBReader new];
     HGBTarget manual = {{936,636}, 2, 0.5};
@@ -1813,6 +1835,7 @@ static void Run(NSURL *dir, BOOL snapshots) {
     @autoreleasepool { CheckPhotoPreload(photo); }
     @autoreleasepool { CheckFittedGallery(photo, second); }
     CheckCachedFit(photo);
+    CheckReplacedFile(dir);
     HGBAsset *oriented = Read(rotated, HGBDisplay, YES);
     Check(oriented.plan.pixels.w == 80 && oriented.plan.pixels.h == 160 &&
           CGImageGetWidth(oriented.image) == 80 && CGImageGetHeight(oriented.image) == 160, @"EXIF orientation failed");

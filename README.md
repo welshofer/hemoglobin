@@ -287,7 +287,9 @@ sidebar with covers.
   the frame cache budget, without changing the displayed image's resolution.
   Image and thumbnail caches have 48 MiB and 12 MiB cost
   limits. These are eviction targets, not process memory ceilings; active
-  frames, decoder scratch space and PDFKit are separate.
+  frames, decoder scratch space and PDFKit are separate. When rereading a
+  file, the viewer checks its filesystem identity, size and modification
+  date before reusing a frame or file thumbnail. It doesn't watch for edits.
 - The Mac app is sandboxed with user-selected read/write access for folder
   renaming, not blanket access to Downloads. It has no network entitlement.
   External web links in PDFs require confirmation.
