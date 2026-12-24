@@ -423,6 +423,18 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     Check(pdf.pdfView.displayMode == kPDFDisplaySinglePage && pdf.pdfView.autoScales, @"Single page must fit");
     if (snapshots) Snapshot(pdf, [dir URLByAppendingPathComponent:@"Single.png"], YES);
     [pdf navigate:Command(hgb_Step_Next)];
+    NSMenu *go = [NSApp.mainMenu itemWithTitle:@"Go"].submenu;
+    NSMenuItem *back = [go itemWithTitle:@"Back"], *forward = [go itemWithTitle:@"Forward"];
+    [pdf navigate:Command(hgb_Step_Last)];
+    Check(pdf.viewer.page == 999 && back && forward && [(id<NSMenuItemValidation>)pdf validateMenuItem:back],
+          @"Back not available after a distant jump");
+    [NSApp sendAction:back.action to:pdf from:back];
+    WaitFor(^BOOL{ return pdf.viewer.page == 1; }, @"Back to page 2");
+    Check([(id<NSMenuItemValidation>)pdf validateMenuItem:forward], @"Forward not available after Back");
+    [NSApp sendAction:forward.action to:pdf from:forward];
+    WaitFor(^BOOL{ return pdf.viewer.page == 999; }, @"Forward to page 1000");
+    [NSApp sendAction:back.action to:pdf from:back];
+    WaitFor(^BOOL{ return pdf.viewer.page == 1; }, @"Back before changing layout");
     ClickLayout(pdf, 2);
     Check(pdf.pdfView.displayMode == kPDFDisplayTwoUp && !pdf.pdfView.displaysAsBook, @"Two pages must start with 1 and 2");
     Check([[(NSTextField *)Tool(pdf, @"Position").view stringValue] isEqual:@"1–2 of 1000"],
@@ -445,6 +457,7 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     Choose(pdf, @"Zoom to Fit");
     ClickLayout(pdf, 3);
     ClickLayout(pdf, 3);
+    Check(![(id<NSMenuItemValidation>)pdf validateMenuItem:back], @"Contact Sheet exposed hidden PDF history");
     Check(pdf.board.position.count == 1000 && pdf.pdfView.hidden, @"Sheet did not use the PDF page count");
     Snapshot(pdf, snapshots ? [dir URLByAppendingPathComponent:@"Contact.png"] : nil, YES);
     NSUInteger visible = pdf.board.documentView.subviews.count;

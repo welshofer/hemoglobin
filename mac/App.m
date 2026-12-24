@@ -98,6 +98,9 @@ static void FileStep(NSMenu *menu, NSString *title, unichar arrow, unichar pageK
         .keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagControl;
 
     NSMenu *go = Menu(bar, @"Go");
+    [go addItemWithTitle:@"Back" action:@selector(visitHistory:) keyEquivalent:@"["];
+    [go addItemWithTitle:@"Forward" action:@selector(visitHistory:) keyEquivalent:@"]"].tag = 1;
+    [go addItem:NSMenuItem.separatorItem];
     Step(go, @"Previous", NSLeftArrowFunctionKey, hgb_Step_Previous, 0);
     Step(go, @"Next", NSRightArrowFunctionKey, hgb_Step_Next, 0);
     Step(go, @"First", NSHomeFunctionKey, hgb_Step_First, 0);
