@@ -959,6 +959,17 @@ static void CheckBoardScrolling(NSURL *book) {
     [entering minusSet:before];
     Check(entering.count && entering.count < before.count && board.loads == entering.count,
           @"Scrolling across a row rebound retained cards");
+    [board selectIndex:996];
+    unichar key = NSDownArrowFunctionKey;
+    NSString *down = [NSString stringWithCharacters:&key length:1];
+    NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagFunction
+        timestamp:0 windowNumber:window.windowNumber context:nil characters:down charactersIgnoringModifiers:down
+        isARepeat:NO keyCode:125];
+    [board keyDown:event];
+    Check(board.position.index == 998, @"Down did not retain the column");
+    board.loads = 0;
+    [board keyDown:event];
+    Check(board.position.index == 998 && !board.loads, @"Down moved sideways or reloaded the last row");
     board.loads = 0;
     [board zoomTo:1.25];
     Check(board.loads >= board.documentView.subviews.count && board.loads > 0, @"Zoom skipped visible card layout");

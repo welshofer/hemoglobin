@@ -1,5 +1,15 @@
 namespace hgb
 
+test "vertical contact navigation stops at row boundaries and reaches a short row" {
+    let pos = Position { index: 1, count: 5 }
+    assert contact_row(pos, 3, false) == 1
+    assert contact_row(pos, 3, true) == 4
+    pos.index = 2
+    assert contact_row(pos, 3, true) == 4
+    pos.index = 3
+    assert contact_row(pos, 3, true) == 3 && contact_row(pos, 3, false) == 0
+}
+
 test "contact sheets scale and reflow without allocating per-page geometry" {
     let viewport = Size { w: 896.0, h: 660.0 }
     let pos = Position { count: 100000, index: 98764 }
