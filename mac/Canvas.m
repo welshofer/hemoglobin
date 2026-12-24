@@ -70,6 +70,10 @@
     return _geometry.zoom;
 }
 
+- (double)orientedPixelWidth {
+    return _orientation.a == 0 ? _asset.plan.pixels.h : _asset.plan.pixels.w;
+}
+
 - (void)displayAsset:(HGBAsset *)asset {
     BOOL replacing = _asset && asset && _asset.plan.pixels.w == asset.plan.pixels.w
         && _asset.plan.pixels.h == asset.plan.pixels.h;

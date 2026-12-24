@@ -99,6 +99,7 @@ static void FileStep(NSMenu *menu, NSString *title, unichar arrow, unichar pageK
     [view addItem:NSMenuItem.separatorItem];
     [view addItemWithTitle:@"Actual Size" action:@selector(actualSize:) keyEquivalent:@"0"];
     [view addItemWithTitle:@"Zoom to Fit" action:@selector(fit:) keyEquivalent:@"9"];
+    [view addItemWithTitle:@"Zoom to Width" action:@selector(zoomToWidth:) keyEquivalent:@""];
     [view addItemWithTitle:@"Zoom In" action:@selector(zoomIn:) keyEquivalent:@"+"];
     NSMenuItem *alternate = [view addItemWithTitle:@"Zoom In" action:@selector(zoomIn:) keyEquivalent:@"="];
     alternate.hidden = YES;

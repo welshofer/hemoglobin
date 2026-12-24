@@ -46,9 +46,19 @@ pub fn focus(layout: Layout, point: Point) -> Point {
     }
 }
 
+priv fn reading_margin(viewport: Size) -> f64 {
+    std.f64.min(36.0, std.f64.min(viewport.w, viewport.h) * 0.1)
+}
+
+@export("hgb_width_zoom")
+pub fn width_zoom(width: f64, viewport: Size, density: f64) -> f64 {
+    if !positive(width) || !valid_size(viewport) || !positive(density) { return 0.0 }
+    (viewport.w - reading_margin(viewport)) * density / width
+}
+
 priv fn scale(pixels: Size, viewport: Size, density: f64, requested: f64) -> f64 {
     if positive(requested) { return std.f64.clamp(requested, 0.0001, 32.0) }
-    let margin = std.f64.min(36.0, std.f64.min(viewport.w, viewport.h) * 0.1)
+    let margin = reading_margin(viewport)
     let fit = std.f64.min((viewport.w - margin) / pixels.w, (viewport.h - margin) / pixels.h)
     std.f64.min(fit * density, 1.0)
 }

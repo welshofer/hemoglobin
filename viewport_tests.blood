@@ -1,5 +1,14 @@
 namespace hgb
 
+test "zoom to width keeps the reading margin without fitting the height" {
+    let viewport = Size { w: 1036.0, h: 640.0 }
+    let pixels = Size { w: 4000.0, h: 6000.0 }
+    let zoom = width_zoom(pixels.w, viewport, 2.0)
+    let result = layout(pixels, viewport, 2.0, zoom, Point {}, Point {})
+    assert result.origin.x == 18.0 && result.image.w == 1000.0 && result.image.h == 1500.0
+    assert width_zoom(0.0, viewport, 1.0) == 0.0
+}
+
 test "fit centers a landscape raster, actual size respects Retina pixels" {
     let pixels = Size { w: 4000.0, h: 2000.0 }
     let viewport = Size { w: 1036.0, h: 800.0 }
