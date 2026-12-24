@@ -683,6 +683,30 @@ static void CheckRecycledThumbnail(HGBWindow *window) {
           @"A completed thumbnail request wrote into a reused row");
 }
 
+static void CheckHiddenThumbnails(HGBWindow *gallery) {
+    NSTableView *list = [gallery valueForKey:@"list"];
+    uint64_t ticket = gallery.viewer.ticket;
+    [list reloadData];
+    NSTableCellView *old = [list viewAtColumn:0 row:0 makeIfNecessary:YES];
+    NSOperation *job = [old valueForKey:@"request"];
+    Check(job && old.imageView.image, @"No visible file row to hide");
+    [job waitUntilFinished];
+    [gallery toggleThumbnails:nil];
+    __block BOOL drained = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{ drained = YES; });
+    WaitFor(^BOOL{ return drained; }, @"old sidebar completion");
+    Check(!list.numberOfRows && !old.imageView.image && ![old valueForKey:@"request"],
+          @"A hidden gallery retained a thumbnail or an active request");
+    [gallery toggleThumbnails:nil];
+    WaitFor(^BOOL{
+        NSTableCellView *current = [list viewAtColumn:0 row:0 makeIfNecessary:NO];
+        NSSize size = current.imageView.image.size;
+        return size.height >= 112 && size.height == 2 * size.width;
+    }, @"restoring the EXIF-oriented sidebar preview");
+    Check(list.numberOfRows == 2 && list.selectedRow == 0 && gallery.viewer.ticket == ticket,
+          @"Restoring thumbnails reopened a file or lost selection");
+}
+
 static void CheckFileModes(HGBWindow *gallery) {
     Choose(gallery, @"Contact Sheet");
     Check(gallery.board.position.count == 2 && gallery.board.position.index == 0, @"File sheet used the wrong collection");
@@ -1484,6 +1508,7 @@ static void Run(NSURL *dir, BOOL snapshots) {
           [NSString stringWithFormat:@"Expected two distinct files starting with frame 2.jpeg; got %llu starting with %@",
               gallery.viewer.files, gallery.window.title]);
     CheckRecycledThumbnail(gallery);
+    CheckHiddenThumbnails(gallery);
     CheckFileModes(gallery);
     Choose(gallery, @"Rotate Right");
     [gallery navigate:Command(hgb_Step_Next)];

@@ -249,7 +249,8 @@ sidebar with covers.
   requested zoom would exceed the available detail. Images larger than
   512 megapixels or 1,000,000 pixels on one side are refused.
 - Each window preloads at most the adjacent images and requests thumbnails
-  for visible rows. It skips speculative ImageIO decodes estimated to exceed
+  for visible rows. Hiding a gallery sidebar cancels its row requests and
+  releases the row images. It skips speculative ImageIO decodes estimated to exceed
   the frame cache budget, without changing the displayed image's resolution.
   Image and thumbnail caches have 48 MiB and 12 MiB cost
   limits. These are eviction targets, not process memory ceilings; active

@@ -107,6 +107,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 @interface HGBCell : NSTableCellView
 @property (nonatomic, strong) NSOperation *request;
 @property (nonatomic) NSUInteger reuseCount;
+- (void)discardThumbnail;
 @end
 
 @implementation HGBCell
@@ -129,9 +130,14 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 
 - (void)prepareForReuse {
     [super prepareForReuse];
+    [self discardThumbnail];
+}
+
+- (void)discardThumbnail {
     _reuseCount++;
     [self.request cancel];
     self.request = nil;
+    self.imageView.image = nil;
 }
 @end
 
@@ -787,7 +793,14 @@ static const NSEdgeInsets PDFMargins = {9, 18, 9, 18};
         [_stage addSubview:_pdfThumbs];
     }
     _pdfThumbs.PDFView = pages ? _pdfView : nil;
-    _fileScroll.hidden = !files;
+    if (_fileScroll && _fileScroll.hidden == files) {
+        if (!files && self.window.firstResponder == _list) [self focusReader];
+        BOOL changing = _changingMode;
+        _changingMode = YES;
+        _fileScroll.hidden = !files;
+        [_list reloadData];
+        _changingMode = changing;
+    }
     _pdfThumbs.hidden = !pages;
     CGFloat inset = files || pages ? 170 : 0;
     _body.frame = NSMakeRect(inset, 0, _stage.bounds.size.width - inset, _stage.bounds.size.height);
@@ -798,7 +811,12 @@ static const NSEdgeInsets PDFMargins = {9, 18, 9, 18};
 }
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
-    return _files.count;
+    return _fileScroll.hidden ? 0 : _files.count;
+}
+
+- (void)tableView:(NSTableView *)tableView didRemoveRowView:(NSTableRowView *)rowView forRow:(NSInteger)row {
+    HGBCell *cell = [rowView viewAtColumn:0];
+    [cell discardThumbnail];
 }
 
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
