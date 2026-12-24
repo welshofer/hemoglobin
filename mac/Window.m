@@ -255,8 +255,8 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     [_reader cancelAll];
     [_board removeFromSuperview];
     _board = nil;
+    // Disconnect the sidebar, but leave PDFView's document attached for pending visible-page analysis.
     _pdfThumbs.PDFView = nil;
-    _pdfView.document = nil;
     for (NSURL *url in _access) [url stopAccessingSecurityScopedResource];
     [_access removeAllObjects];
     if (self.onClose) self.onClose(self);

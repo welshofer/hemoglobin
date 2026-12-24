@@ -574,6 +574,22 @@ static HGBWindow *Open(NSArray<NSURL *> *urls, hgb_Kind expected) {
     return window;
 }
 
+static void CheckPDFClose(NSURL *book) {
+    __weak PDFDocument *released;
+    @autoreleasepool {
+        HGBWindow *reader = Open(@[book], hgb_Kind_Pdf);
+        [reader toggleThumbnails:nil];
+        [reader navigate:Command(hgb_Step_Last)];
+        PDFView *pendingView = reader.pdfView;
+        released = pendingView.document;
+        PDFPage *lastPage = [pendingView.document pageAtIndex:999];
+        [reader close];
+        Check(pendingView.document && pendingView.document == lastPage.document,
+              @"Closing detached the document from a PDF view still processing a visible page");
+    }
+    WaitFor(^BOOL{ return released == nil; }, @"release of the closed PDF after pending work");
+}
+
 static NSURL *Paper(NSURL *folder, NSString *name, NSString *metadata, NSArray<NSString *> *heading) {
     NSURL *url = [folder URLByAppendingPathComponent:name];
     NSDictionary *info = @{(__bridge id)kCGPDFContextTitle: metadata};
@@ -1280,6 +1296,7 @@ static void Run(NSURL *dir, BOOL snapshots) {
     Check(pdf.pdfView.autoScales, @"PDF fit did not track width");
     CheckFind(pdf, dir, snapshots);
     [pdf close];
+    CheckPDFClose(book);
     Check(!blood_last_trap_code(), @"Blood runtime reported a trap");
 }
 
