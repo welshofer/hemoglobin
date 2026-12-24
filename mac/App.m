@@ -113,6 +113,7 @@ static void FileStep(NSMenu *menu, NSString *title, unichar arrow, unichar pageK
         .keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
     [view addItemWithTitle:@"Flip Horizontal" action:@selector(flipImage:) keyEquivalent:@""].tag = 1;
     [view addItemWithTitle:@"Flip Vertical" action:@selector(flipImage:) keyEquivalent:@""];
+    [view addItemWithTitle:@"Reset Image Orientation" action:@selector(resetImageOrientation:) keyEquivalent:@""];
     [view addItem:NSMenuItem.separatorItem];
     [view addItemWithTitle:@"Toggle Toolbar" action:@selector(toggleToolbarShown:) keyEquivalent:@"t"]
         .keyEquivalentModifierMask = optionCommand;

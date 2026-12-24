@@ -258,7 +258,8 @@ Pinch or Option-scroll in the single-image view to zoom under the pointer.
 Drag to pan. **View → Flip Horizontal** and **Flip Vertical** mirror the
 photo along the displayed axes, even after rotation. Flips and rotations
 affect only the current view, reset on file changes, and never rewrite the
-image. Fit follows window size without enlarging small images. A
+image. **View → Reset Image Orientation** removes all your turns and flips
+without changing the zoom setting. Fit follows window size without enlarging small images. A
 directly opened PDF gets a page sidebar; a multi-file selection gets a file
 sidebar with covers.
 

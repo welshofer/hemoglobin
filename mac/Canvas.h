@@ -10,4 +10,6 @@
 - (void)zoomTo:(double)zoom;
 - (void)rotateClockwise:(BOOL)clockwise;
 - (void)flipHorizontally:(BOOL)horizontal;
+@property (nonatomic, readonly) BOOL hasOrientationChange;
+- (void)resetOrientation;
 @end
