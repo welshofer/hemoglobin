@@ -186,7 +186,8 @@ Clearing the field, dismissing Find or changing files also releases it.
 Search runs locally without OCR and is
 unavailable in Contact Sheet or if the PDF disallows text extraction.
 
-Click the zoom percentage to choose a preset or **Zoom to Fit**. **Fit**
+Click the zoom percentage to choose a preset, enter a whole percentage with
+**Custom Zoom…**, or choose **Zoom to Fit**. **Fit**
 beside the percentage means the scale follows the window as you resize it.
 The same presets are available under **View → Zoom Levels**.
 

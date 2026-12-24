@@ -9,36 +9,46 @@ static NSImage *Symbol(NSString *name, NSString *label) {
     return [NSImage imageWithSystemSymbolName:name accessibilityDescription:label];
 }
 
-// Show the entire spread at rest; edit just the selected page or file number.
-@interface HGBPositionFormatter : NSFormatter
+@interface HGBIntegerFormatter : NSFormatter
+@property (nonatomic) uint64_t minimum;
 @property (nonatomic) uint64_t count;
+@end
+
+@implementation HGBIntegerFormatter
+- (NSString *)stringForObjectValue:(id)value { return [value description]; }
+
+- (BOOL)getObjectValue:(id *)object forString:(NSString *)string errorDescription:(NSString **)error {
+    NSString *text = [string stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSCharacterSet *invalid = [NSCharacterSet characterSetWithCharactersInString:@"0123456789"].invertedSet;
+    uint64_t low = MAX(1, self.minimum);
+    if (!text.length || text.length > 18 || [text rangeOfCharacterFromSet:invalid].location != NSNotFound ||
+        (uint64_t)text.longLongValue < low || (uint64_t)text.longLongValue > self.count) {
+        if (error) *error = [NSString stringWithFormat:@"Enter a whole number from %llu to %llu.", low, self.count];
+        return NO;
+    }
+    if (object) *object = @(text.longLongValue);
+    return YES;
+}
+@end
+
+// Show the entire spread at rest; edit just the selected page or file number.
+@interface HGBPositionFormatter : HGBIntegerFormatter
 @property (nonatomic) hgb_Mode mode;
 @end
 
 @implementation HGBPositionFormatter
 - (NSString *)stringForObjectValue:(id)value {
     uint64_t number = [value longLongValue];
-    if (!number || number > _count) return @"—";
-    hgb_Position pos = {number - 1, _count};
+    if (!number || number > self.count) return @"—";
+    hgb_Position pos = {number - 1, self.count};
     hgb_Span span = hgb_spread(&pos, _mode);
     if (span.end - span.start == 2)
-        return [NSString stringWithFormat:@"%llu–%llu of %llu", span.start + 1, span.end, _count];
-    return [NSString stringWithFormat:@"%llu of %llu", number, _count];
+        return [NSString stringWithFormat:@"%llu–%llu of %llu", span.start + 1, span.end, self.count];
+    return [NSString stringWithFormat:@"%llu of %llu", number, self.count];
 }
 
 - (NSString *)editingStringForObjectValue:(id)value { return [value description]; }
 
-- (BOOL)getObjectValue:(id *)object forString:(NSString *)string errorDescription:(NSString **)error {
-    NSString *text = [string stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    NSCharacterSet *invalid = [NSCharacterSet characterSetWithCharactersInString:@"0123456789"].invertedSet;
-    if (!text.length || text.length > 18 || [text rangeOfCharacterFromSet:invalid].location != NSNotFound ||
-        text.longLongValue < 1 || (uint64_t)text.longLongValue > _count) {
-        if (error) *error = [NSString stringWithFormat:@"Enter a whole number from 1 to %llu.", _count];
-        return NO;
-    }
-    if (object) *object = @(text.longLongValue);
-    return YES;
-}
 @end
 
 @interface HGBPDFView : PDFView
@@ -976,24 +986,34 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
         return;
     }
     // The Go menu and Command-L must still work with the toolbar hidden.
+    NSString *title = _viewer.kind == hgb_Kind_Pdf ? @"Go to page" : @"Go to file";
+    [self promptForNumber:title value:pos.index + 1 minimum:1 maximum:pos.count button:@"Go"
+        completion:^(NSUInteger value) { [self goToIndex:value - 1]; }];
+}
+
+- (void)promptForNumber:(NSString *)title value:(NSUInteger)value minimum:(NSUInteger)low
+                maximum:(NSUInteger)high button:(NSString *)button completion:(void (^)(NSUInteger))completion {
     NSAlert *alert = [NSAlert new];
-    alert.messageText = _viewer.kind == hgb_Kind_Pdf ? @"Go to page" : @"Go to file";
-    alert.informativeText = [NSString stringWithFormat:@"Enter a number from 1 to %llu.", pos.count];
+    alert.messageText = title;
+    alert.informativeText = [NSString stringWithFormat:@"Enter a whole number from %lu to %lu.", low, high];
     NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 240, 24)];
-    field.integerValue = pos.index + 1;
-    HGBPositionFormatter *number = [HGBPositionFormatter new];
-    number.count = pos.count;
+    field.integerValue = value;
+    HGBIntegerFormatter *number = [HGBIntegerFormatter new];
+    number.minimum = low;
+    number.count = high;
     field.formatter = number;
     field.delegate = self;
-    field.accessibilityLabel = _position.accessibilityLabel;
+    field.accessibilityLabel = title;
     alert.accessoryView = field;
-    field.target = [alert addButtonWithTitle:@"Go"];
+    field.target = [alert addButtonWithTitle:button];
     field.action = @selector(performClick:);
     [alert addButtonWithTitle:@"Cancel"];
     alert.window.initialFirstResponder = field;
     [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
         if (result != NSAlertFirstButtonReturn) return;
-        [self goToIndex:field.integerValue - 1];
+        NSInteger input = field.integerValue;
+        if (input < (NSInteger)low || input > (NSInteger)high) { NSBeep(); return; }
+        completion(input);
     }];
 }
 
@@ -1215,7 +1235,25 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
         NSMenuItem *item = [menu addItemWithTitle:label action:@selector(applyPercent:) keyEquivalent:@""];
         item.tag = value.integerValue;
     }
+    [menu addItem:NSMenuItem.separatorItem];
+    [menu addItemWithTitle:@"Custom Zoom…" action:@selector(customZoom:) keyEquivalent:@""];
     return menu;
+}
+
+- (double)minimumZoom {
+    return self.mode == hgb_Mode_Contact ? 0.5 : (_board ? 0.01 : (_asset.pdf ? 0.05 : 0.0001));
+}
+
+- (double)maximumZoom {
+    return self.mode == hgb_Mode_Contact ? 2.5 : (_board ? 8 : 32);
+}
+
+- (void)customZoom:(id)sender {
+    if (!_asset || self.window.attachedSheet) return;
+    NSUInteger low = ceil(self.minimumZoom * 100), high = self.maximumZoom * 100;
+    NSUInteger percent = MIN(high, MAX(low, (NSUInteger)round(self.zoom * 100)));
+    [self promptForNumber:@"Zoom percentage" value:percent minimum:low maximum:high button:@"Zoom"
+        completion:^(NSUInteger value) { [self zoomTo:value / 100.0]; }];
 }
 
 - (void)applyPercent:(NSMenuItem *)sender { [self zoomTo:sender.tag / 100.0]; }
@@ -1241,15 +1279,15 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
         return _browser || _viewer.files > 1 || _viewer.kind == hgb_Kind_Pdf;
     if (action == @selector(changeMode:))
         return _asset && (tag == hgb_Mode_Single || tag == hgb_Mode_Contact || _asset.pdf || _viewer.files > 1);
+    if (action == @selector(customZoom:)) return _asset && !self.window.attachedSheet;
     if (action == @selector(applyPercent:))
-        return _asset && (self.mode != hgb_Mode_Contact || (tag >= 50 && tag <= 250));
+        return _asset && tag >= self.minimumZoom * 100 && tag <= self.maximumZoom * 100;
     if (action == @selector(zoomToSelection:)) return !_board && _asset.pdf && _pdfView.currentSelection.pages.count > 0;
     if (action == @selector(zoomIn:) || action == @selector(zoomOut:) ||
         action == @selector(actualSize:) || action == @selector(fit:)) {
         if (!_asset) return NO;
-        if (action == @selector(zoomIn:)) return self.zoom < (self.mode == hgb_Mode_Contact ? 2.5 : (_board ? 8 : 32));
-        if (action == @selector(zoomOut:))
-            return self.zoom > (self.mode == hgb_Mode_Contact ? 0.5 : (_board ? 0.01 : (_asset.pdf ? 0.05 : 0.0001)));
+        if (action == @selector(zoomIn:)) return self.zoom < self.maximumZoom;
+        if (action == @selector(zoomOut:)) return self.zoom > self.minimumZoom;
     }
     return YES;
 }
