@@ -1017,6 +1017,17 @@ static void CheckRenames(NSURL *dir, BOOL snapshots) {
     [traditional undoRenames];
     Check([fm fileExistsAtPath:book.path] && [replacement isEqualToData:[NSData dataWithContentsOfURL:oldID]] &&
           [fm fileExistsAtPath:sub.path], @"Undo replaced a file or failed to restore an independent name");
+
+    NSURL *legacy = [dir URLByAppendingPathComponent:@"Legacy titles" isDirectory:YES];
+    Check([fm createDirectoryAtURL:legacy withIntermediateDirectories:NO attributes:nil error:nil], @"Cannot create title fixtures");
+    NSURL *opaque = Paper(legacy, @"hep-th_9901001v3.pdf", @" hep-th/9901001v3 ", @[@"Boundary Conditions"]);
+    Paper(legacy, @"quant-ph_0001234.pdf", @"quant-ph/0001234", @[@"quant-ph-0001234"]);
+    Paper(legacy, @"2406.00420.pdf", @"Revisiting hep-th-9901001v3", @[]);
+    NSString *names = RunCLI(@[@"rename-pdfs", @"--arxiv-only", legacy.path], 0);
+    Check([names containsString:@"Boundary Conditions [arXiv hep-th-9901001v3].pdf"] &&
+          [names containsString:@"No reliable title"] &&
+          [names containsString:@"Revisiting hep-th-9901001v3 [arXiv 2406.00420].pdf"] &&
+          [fm fileExistsAtPath:opaque.path], [@"Unexpected identifier-only title handling: " stringByAppendingString:names]);
 }
 
 static void FieldGuide(NSURL *url, NSString *title, NSString *subject, NSUInteger edition) {
