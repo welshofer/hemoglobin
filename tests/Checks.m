@@ -422,6 +422,15 @@ static void CheckFind(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     [editor insertText:@"TERRAIN" replacementRange:editor.selectedRange];
     WaitFor(^BOOL{ return [pdf.findStatus.stringValue isEqual:@"Page 1"]; }, @"first text match");
     Check([pdf.pdfView.currentSelection.string isEqual:@"terrain"], @"Find did not select the matched text");
+    NSMenuItem *matchCase = [pdf.findField.searchMenuTemplate itemWithTitle:@"Match Case"];
+    id<NSMenuItemValidation> validator = (id<NSMenuItemValidation>)pdf;
+    Check(matchCase && [validator validateMenuItem:matchCase] && matchCase.state == NSControlStateValueOff &&
+          [NSApp sendAction:matchCase.action to:matchCase.target from:matchCase], @"Missing Match Case option");
+    WaitFor(^BOOL{ return [pdf.findStatus.stringValue isEqual:@"No results"]; }, @"case-sensitive miss");
+    Check(!pdf.pdfView.currentSelection.string.length && [validator validateMenuItem:matchCase] &&
+          matchCase.state == NSControlStateValueOn && [NSApp sendAction:matchCase.action to:matchCase.target from:matchCase],
+          @"Match Case did not track the exhausted search");
+    WaitFor(^BOOL{ return [pdf.pdfView.currentSelection.string isEqual:@"terrain"]; }, @"retrying without Match Case");
     __weak PDFDocument *search;
     @autoreleasepool {
         search = [pdf valueForKey:@"searchDocument"];
