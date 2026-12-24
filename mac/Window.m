@@ -144,6 +144,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     NSStackView *_findBar;
     NSSegmentedControl *_findSteps;
     NSOperationQueue *_findQueue;
+    PDFDocument *_searchDocument;
     NSProgress *_search;
     PDFSelection *_found;
     NSString *_query;
@@ -916,6 +917,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     [self cancelSearch];
     [self clearMatch];
     _query = nil;
+    _searchDocument = nil;
     _findField.delegate = nil;
     [_findField abortEditing];
     [_findBar removeFromSuperview];
@@ -938,6 +940,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     _query = sender.stringValue.copy;
     _findSteps.enabled = _query.length > 0;
     if (_query.length) [self performSelector:@selector(findMatch:) withObject:nil afterDelay:0.18];
+    else _searchDocument = nil;
 }
 
 - (IBAction)findMatch:(id)sender {
@@ -961,10 +964,11 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     NSString *query = _query;
     NSUInteger start = _found ? _matchPage : _viewer.page;
     NSRange last = _found ? _matchRange : NSMakeRange(NSNotFound, 0);
+    PDFDocument *existing = _searchDocument;
     __weak HGBWindow *weakSelf = self;
     [_findQueue addOperationWithBlock:^{
-        // Search a separate document one page at a time. Keep only the next hit, not a PDFSelection per match.
-        PDFDocument *document = [[PDFDocument alloc] initWithURL:url];
+        // Only the serial search queue reads pages from this document, never the displayed PDF.
+        PDFDocument *document = existing ?: [[PDFDocument alloc] initWithURL:url];
         NSUInteger count = document.pageCount;
         NSUInteger index = start;
         NSRange hit = NSMakeRange(NSNotFound, 0);
@@ -989,6 +993,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
             HGBWindow *owner = weakSelf;
             if (!owner || owner->_search != task || task.cancelled) return;
             [owner clearMatch];
+            owner->_searchDocument = readable ? document : nil;
             if (!readable || index >= owner.viewer.pages) {
                 owner.findStatus.stringValue = @"Unavailable";
             } else if (hit.location == NSNotFound) {

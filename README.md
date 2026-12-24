@@ -169,7 +169,8 @@ shows the spread, but you can enter either page. With the toolbar hidden,
 Choose **Edit → Find…** to search selectable PDF text from the current page.
 Search ignores case, wraps at either end and stays within a page for each
 match. Press Return or Shift-Return to move between matches. Escape in the
-field or **Done** closes the row. Search works locally without OCR and is
+field or **Done** closes the row. Find reuses a separate PDF reader until
+you clear the query, dismiss Find or change files. It runs locally without OCR and is
 unavailable in Contact Sheet or if the PDF disallows text extraction.
 
 Click the zoom percentage to choose a preset or **Zoom to Fit**. **Fit**

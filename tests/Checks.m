@@ -386,8 +386,11 @@ static void CheckFind(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     [editor insertText:@"TERRAIN" replacementRange:editor.selectedRange];
     WaitFor(^BOOL{ return [pdf.findStatus.stringValue isEqual:@"Page 1"]; }, @"first text match");
     Check([pdf.pdfView.currentSelection.string isEqual:@"terrain"], @"Find did not select the matched text");
+    PDFDocument *search = [pdf valueForKey:@"searchDocument"];
+    Check(search && search != pdf.pdfView.document, @"Search must not share the main reader's PDF");
     FindCommand(pdf, @"Find Next");
     WaitFor(^BOOL{ return pdf.viewer.page == 1 && [pdf.findStatus.stringValue isEqual:@"Page 2"]; }, @"next text match");
+    Check([pdf valueForKey:@"searchDocument"] == search, @"Find Next reopened the same file");
     if (snapshots) {
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.6]];
         Snapshot(pdf, [dir URLByAppendingPathComponent:@"Find.png"], YES);
@@ -400,9 +403,16 @@ static void CheckFind(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     FindCommand(pdf, @"Find Next");
     WaitFor(^BOOL{ return [pdf.findStatus.stringValue isEqual:@"No results"]; }, @"search miss");
     Check(!pdf.pdfView.currentSelection.string.length, @"A miss kept the previous match highlighted");
+    pdf.findField.stringValue = @"";
+    [pdf.findField sendAction:pdf.findField.action to:pdf.findField.target];
+    Check(![pdf valueForKey:@"searchDocument"], @"An empty query kept a second PDF open");
+    pdf.findField.stringValue = @"terrain";
+    FindCommand(pdf, @"Find Next");
+    WaitFor(^BOOL{ return [pdf.findStatus.stringValue isEqual:@"Page 1000"]; }, @"restarting a cleared search");
     FindCommand(pdf, @"Find…");
     [(NSTextView *)pdf.findField.currentEditor doCommandBySelector:@selector(cancelOperation:)];
-    Check(!pdf.findField && NSEqualRects(pdf.pdfView.frame, original) && pdf.viewer.page == 999 &&
+    Check(!pdf.findField && ![pdf valueForKey:@"searchDocument"] &&
+          NSEqualRects(pdf.pdfView.frame, original) && pdf.viewer.page == 999 &&
           pdf.mode == hgb_Mode_Single && pdf.pdfView.scaleFactor == 1, @"Closing Find changed reading state");
 }
 
