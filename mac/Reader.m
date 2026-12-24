@@ -2,6 +2,8 @@
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+static const NSUInteger FrameBudget = 48 * 1024 * 1024;
+
 static NSError *Problem(NSString *reason) {
     return [NSError errorWithDomain:@"com.welshofer.hemoglobin" code:1
                            userInfo:@{NSLocalizedDescriptionKey: reason}];
@@ -180,6 +182,15 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NS
         uint32_t orientation = [props[(__bridge id)kCGImagePropertyOrientation] unsignedIntValue];
         _plan = hgb_decode(&raw, orientation, &target.viewport, target.density, target.zoom, thumb);
         if (_plan.edge) {
+            if (mode == HGBPreload) {
+                // Estimate an RGBA frame before ImageIO allocates it. Actual row stride still gates admission.
+                double shortEdge = ceil(_plan.edge * MIN(raw.w, raw.h) / MAX(raw.w, raw.h));
+                if (_plan.edge * shortEdge * 4 > FrameBudget) {
+                    CFRelease(source);
+                    *error = Problem(@"This preview exceeds the preload budget.");
+                    return NO;
+                }
+            }
             NSDictionary *decode = @{
                 (__bridge id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
                 (__bridge id)kCGImageSourceCreateThumbnailWithTransform: @YES,
@@ -219,7 +230,7 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NS
         _background.maxConcurrentOperationCount = 1;
         _frames = [NSCache new];
         _frames.countLimit = 3;
-        _frames.totalCostLimit = 48 * 1024 * 1024;
+        _frames.totalCostLimit = FrameBudget;
         _thumbs = [NSCache new];
         _thumbs.countLimit = 96;
         _thumbs.totalCostLimit = 12 * 1024 * 1024;
