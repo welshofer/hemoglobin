@@ -3,6 +3,7 @@
 @interface HGBFolderBrowser : NSSplitViewController
 @property (nonatomic, readonly) NSTableView *categories;
 @property (nonatomic, readonly) NSCollectionView *documents;
+@property (nonatomic, readonly) NSSearchField *filterField;
 @property (nonatomic, readonly) NSSegmentedControl *presentation;
 @property (nonatomic, readonly) NSArray<NSURL *> *files;
 @property (nonatomic, readonly) BOOL indexing;

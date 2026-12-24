@@ -1019,6 +1019,13 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 
 #pragma mark - PDF Find
 
+- (IBAction)filterDocuments:(id)sender {
+    if (!_browser) return;
+    if (!_showThumbnails) [self toggleThumbnails:sender];
+    [self.window makeFirstResponder:_browser.filterField];
+    [_browser.filterField selectText:nil];
+}
+
 - (IBAction)findInPDF:(id)sender {
     if (![self enabled:@selector(findInPDF:) tag:0]) return;
     if (!_findBar) {
@@ -1259,6 +1266,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 - (void)applyPercent:(NSMenuItem *)sender { [self zoomTo:sender.tag / 100.0]; }
 
 - (BOOL)enabled:(SEL)action tag:(NSInteger)tag {
+    if (action == @selector(filterDocuments:)) return _browser != nil;
     if (action == @selector(rotateImage:)) return !_board && _viewer.kind == hgb_Kind_Image;
     if (action == @selector(showContents:)) return !_board && _asset.pdf.outlineRoot.numberOfChildren > 0;
     if (action == @selector(showInformation:)) return _asset && (!_board || _asset.pdf) && !self.window.attachedSheet;
@@ -1298,7 +1306,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
         if (item.tag == 1) item.title = _browser ? @"Folder Browser" : @"Thumbnails";
         item.state = (_browser || self.mode != hgb_Mode_Contact) && _showThumbnails == item.tag;
     }
-    if (item.action == @selector(navigate:) && (_position.currentEditor || _findField.currentEditor ||
+    if (item.action == @selector(navigate:) && (_position.currentEditor || _findField.currentEditor || _browser.filterField.currentEditor ||
         (!item.keyEquivalentModifierMask && _browser.hasBrowserFocus))) return NO;
     if (item.action == @selector(applyPercent:))
         item.state = _asset && !self.fitting && fabs(self.zoom * 100 - item.tag) < 0.01;
