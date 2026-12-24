@@ -245,8 +245,9 @@
         target.zoom = tile.pixels.w ? tile.zoom : _requested;
         edge = tile.pixels.w ? hgb_decode(&tile.pixels, 1, &target.viewport, target.density, target.zoom, false).edge : 1;
     }
-    BOOL shrink = contact && edge && edge <= card.requestedEdge / 2;
+    BOOL shrink = (contact || (mode == HGBDisplay && self.fitting)) && edge && edge <= card.requestedEdge / 2;
     if (card.requestedEdge >= edge && !shrink) return;
+    if (shrink && mode == HGBDisplay) mode = HGBRefit;
     [card.job cancel];
     card.requestedEdge = edge;
     __weak HGBCard *weakCard = card;
@@ -273,6 +274,9 @@
             if (tiles[index].pixels.w != asset.plan.pixels.w || tiles[index].pixels.h != asset.plan.pixels.h) {
                 tiles[index].pixels = asset.plan.pixels;
                 [board reflow];
+            } else if (mode == HGBDisplay && board.fitting && edge <= asset.plan.edge / 2) {
+                // A returning card can display the cached image while it requests a smaller one.
+                [board load:tile];
             }
         }
     }];

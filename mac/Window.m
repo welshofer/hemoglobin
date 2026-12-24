@@ -550,7 +550,9 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     uint64_t ticket = _viewer.ticket;
     NSUInteger revision = _canvasRevision;
     __weak HGBWindow *weakSelf = self;
-    _request = [_reader read:_files[_viewer.file] target:_canvas.target mode:HGBRefine completion:^(HGBAsset *asset, NSError *error) {
+    HGBTarget target = _canvas.target;
+    HGBRead mode = target.zoom == 0 ? HGBRefit : HGBDisplay;
+    _request = [_reader read:_files[_viewer.file] target:target mode:mode completion:^(HGBAsset *asset, NSError *error) {
         HGBWindow *owner = weakSelf;
         if (!owner || owner.viewer.ticket != ticket || owner.board || owner->_canvasRevision != revision) return;
         if (!asset.image) {

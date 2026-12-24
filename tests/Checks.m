@@ -692,6 +692,34 @@ static HGBWindow *Open(NSArray<NSURL *> *urls, hgb_Kind expected) {
     return window;
 }
 
+static void CheckFittedGallery(NSURL *photo, NSURL *other) {
+    HGBWindow *gallery = Open(@[photo, other], hgb_Kind_Image);
+    [gallery.window setContentSize:NSMakeSize(900, 570)];
+    for (NSString *mode in @[@"Two Pages", @"Continuous Scroll"]) {
+        Choose(gallery, mode);
+        [gallery.board zoomTo:0.5];
+        NSView *card = [gallery.board valueForKey:@"cards"][@0];
+        NSImageView *tile = [card valueForKey:@"image"];
+        WaitFor(^BOOL{ return tile.image.size.width == 3072; }, @"cached gallery preview");
+        Choose(gallery, @"Actual Size");
+        WaitFor(^BOOL{ return tile.image.size.width > 4900; }, @"pixel-scale gallery detail");
+        CGFloat detail = tile.image.size.width;
+        NSOperation *detailJob = [card valueForKey:@"job"];
+        [gallery.board zoomTo:0.1];
+        Check(detailJob && [card valueForKey:@"job"] == detailJob && [gallery.board valueForKey:@"cards"][@0] == card &&
+              tile.image.size.width == detail && !gallery.board.fitting, @"Manual zoom replaced gallery detail");
+        Choose(gallery, @"Zoom to Fit");
+        Check([card valueForKey:@"job"] != detailJob && tile.image.size.width == detail,
+              @"Fit did not request smaller detail while keeping the current image");
+        WaitFor(^BOOL{ return tile.image.size.width > 100 && tile.image.size.width < detail / 2; }, @"gallery refit");
+        Check(gallery.board.position.index == 0 && gallery.board.fitting, @"Refit lost the current photo");
+        Choose(gallery, @"Actual Size");
+        WaitFor(^BOOL{ return tile.image.size.width == detail; }, @"restoring fitted tile detail");
+        Choose(gallery, @"Zoom to Fit");
+    }
+    [gallery close];
+}
+
 static void CheckContents(HGBWindow *reader) {
     NSMenuItem *command = [[NSApp.mainMenu itemWithTitle:@"Go"].submenu itemWithTitle:@"Table of Contents"];
     id<NSMenuItemValidation> validator = (id<NSMenuItemValidation>)reader;
@@ -1412,6 +1440,7 @@ static void Run(NSURL *dir, BOOL snapshots) {
     Check(fitted.plan.pixels.w == 6000 && CGImageGetWidth(fitted.image) >= 1800 &&
           CGImageGetWidth(fitted.image) < 2000, @"24 MP photo wasn't sampled to the Retina viewport");
     @autoreleasepool { CheckPhotoPreload(photo); }
+    @autoreleasepool { CheckFittedGallery(photo, second); }
     CheckCachedFit(photo);
     HGBAsset *oriented = Read(rotated, HGBDisplay, YES);
     Check(oriented.plan.pixels.w == 80 && oriented.plan.pixels.h == 160 &&

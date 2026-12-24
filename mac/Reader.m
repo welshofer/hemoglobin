@@ -84,8 +84,8 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NS
     if (!_image) return NO;
     uint64_t edge = hgb_decode(&_plan.pixels, 1, &target.viewport, target.density, target.zoom, false).edge;
     if (!edge || edge == _plan.edge) return NO;
-    // Once the canvas requests a refit, don't settle for an intermediate cached zoom level.
-    return edge > _plan.edge || (target.zoom == 0 && (exactFit || edge <= _plan.edge / 2));
+    // Fitted gallery tiles supply an explicit zoom computed from the entire row.
+    return edge > _plan.edge || exactFit || (target.zoom == 0 && edge <= _plan.edge / 2);
 }
 
 - (BOOL)needsResamplingForTarget:(HGBTarget)target {
@@ -290,7 +290,7 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NS
                     asset = nil;
                     if (!error) error = Problem(@"Choose a regular image or PDF file.");
                 } else if (!operation.cancelled && (![asset matches:attrs] ||
-                           (!thumbnail && [asset needsResamplingForTarget:target exactFit:mode == HGBRefine]))) {
+                           (!thumbnail && [asset needsResamplingForTarget:target exactFit:mode == HGBRefit]))) {
                     asset = [HGBAsset new];
                     if (![asset readURL:url attributes:attrs target:target mode:mode error:&error]) asset = nil;
                 }
@@ -310,7 +310,7 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NS
         job.queuePriority = NSOperationQueuePriorityLow;
         [_preloads addObject:job];
     }
-    NSOperationQueue *queue = (mode == HGBDisplay || mode == HGBRefine) ? _display : _background;
+    NSOperationQueue *queue = (mode == HGBDisplay || mode == HGBRefit) ? _display : _background;
     [queue addOperation:job];
     return job;
 }

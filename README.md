@@ -240,7 +240,8 @@ sidebar with covers.
 - Image requests follow the viewport and display scale. Zooming can request
   more detail after the gesture settles. In Fit, if the required long edge
   drops to half the current decode or less, the reader swaps in a smaller
-  bitmap without clearing the image. The request cap is 8,192 pixels on
+  bitmap without clearing the image. This also applies to visible photos
+  in continuous and paired layouts. The request cap is 8,192 pixels on
   the long side and about 16.8 megapixels. **Reduced preview** means the
   requested zoom would exceed the available detail. Images larger than
   512 megapixels or 1,000,000 pixels on one side are refused.

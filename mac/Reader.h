@@ -10,7 +10,7 @@ typedef struct {
     double zoom;
 } HGBTarget;
 
-typedef NS_ENUM(NSUInteger, HGBRead) { HGBDisplay, HGBPreload, HGBThumbnail, HGBPage, HGBRefine };
+typedef NS_ENUM(NSUInteger, HGBRead) { HGBDisplay, HGBPreload, HGBThumbnail, HGBPage, HGBRefit };
 
 @interface HGBAsset : NSObject
 @property (nonatomic, readonly) CGImageRef image;
