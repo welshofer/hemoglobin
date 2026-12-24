@@ -33,6 +33,7 @@
 - (IBAction)changeMode:(id)sender;
 - (IBAction)togglePageBreaks:(id)sender;
 - (IBAction)toggleCover:(id)sender;
+- (IBAction)toggleRightToLeft:(id)sender;
 - (IBAction)zoomIn:(id)sender;
 - (IBAction)zoomOut:(id)sender;
 - (IBAction)fit:(id)sender;

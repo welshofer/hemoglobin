@@ -240,6 +240,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     NSTableView *_list;
     BOOL _showThumbnails;
     BOOL _changingMode;
+    BOOL _rightToLeft;
     hgb_Mode _returnMode;
     NSUInteger _returnIndex;
     double _returnZoom;
@@ -603,6 +604,12 @@ static const NSEdgeInsets PDFMargins = {9, 18, 9, 18};
     _pdfView.displaysAsBook = mode == hgb_Mode_TwoPages && _viewer.separate_cover;
     _pdfView.displayMode = mode == hgb_Mode_TwoPages ? kPDFDisplayTwoUp :
         (mode == hgb_Mode_Single ? kPDFDisplaySinglePage : kPDFDisplaySinglePageContinuous);
+    BOOL rtl = mode == hgb_Mode_TwoPages && _rightToLeft;
+    if (_pdfView.displaysRTL != rtl) {
+        _pdfView.displaysRTL = rtl;
+        // Changing direction alone does not invalidate PDFKit's existing spread.
+        [_pdfView layoutDocumentView];
+    }
     _pdfView.autoScales = zoom == 0;
     if (zoom > 0) _pdfView.scaleFactor = zoom;
     [_pdfView goToPage:[_asset.pdf pageAtIndex:index]];
@@ -614,6 +621,13 @@ static const NSEdgeInsets PDFMargins = {9, 18, 9, 18};
 - (IBAction)toggleCover:(id)sender {
     if (![self enabled:@selector(toggleCover:) tag:0]) return;
     _viewer.separate_cover = !_viewer.separate_cover;
+    [self displayPDFMode:_viewer.pdf_mode index:_viewer.page zoom:self.fitting ? 0 : self.zoom];
+    [self updateControls];
+}
+
+- (IBAction)toggleRightToLeft:(id)sender {
+    if (![self enabled:@selector(toggleRightToLeft:) tag:0]) return;
+    _rightToLeft = !_rightToLeft;
     [self displayPDFMode:_viewer.pdf_mode index:_viewer.page zoom:self.fitting ? 0 : self.zoom];
     [self updateControls];
 }
@@ -648,7 +662,7 @@ static const NSEdgeInsets PDFMargins = {9, 18, 9, 18};
     NSUInteger page = [_asset.pdf indexForPage:_pdfView.currentPage];
     hgb_Position position = hgb_position(&_viewer, false);
     hgb_Span shown = hgb_spread(&position, _viewer.pdf_mode);
-    // PDFKit reports the left page of a spread, even if the user selected its right page.
+    // PDFKit can report either visible page, not necessarily the one the user chose.
     if (page < shown.start || page >= shown.end) _viewer = hgb_jump(&_viewer, page, false);
     [self updateControls];
 }
@@ -1401,7 +1415,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 - (void)applyPercent:(NSMenuItem *)sender { [self zoomTo:sender.tag / 100.0]; }
 
 - (BOOL)enabled:(SEL)action tag:(NSInteger)tag {
-    if (action == @selector(toggleCover:))
+    if (action == @selector(toggleCover:) || action == @selector(toggleRightToLeft:))
         return _asset.pdf && self.mode == hgb_Mode_TwoPages && !_position.currentEditor;
     if (action == @selector(togglePageBreaks:)) return !_board && _asset.pdf;
     if (action == @selector(openSeparately:))
@@ -1455,6 +1469,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     if (item.action == @selector(toggleCover:)) item.state = _asset.pdf && _viewer.separate_cover;
+    if (item.action == @selector(toggleRightToLeft:)) item.state = _asset.pdf && _rightToLeft;
     if (item.action == @selector(togglePageBreaks:)) item.state = _asset.pdf && _pdfView.displaysPageBreaks;
     if (item.action == @selector(toggleMatchCase:)) {
         item.state = _matchCase;
