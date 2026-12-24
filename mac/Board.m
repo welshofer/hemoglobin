@@ -1,4 +1,5 @@
 #import "Board.h"
+#import "Selection.h"
 #import <QuartzCore/QuartzCore.h>
 
 @interface HGBRows : NSView
@@ -21,7 +22,6 @@
     if ((self = [super initWithFrame:NSMakeRect(0, 0, 160, 180)])) {
         self.wantsLayer = YES;
         self.layer.cornerRadius = contact ? 9 : 0;
-        self.layer.borderColor = [NSColor colorWithSRGBRed:0.91 green:0.16 blue:0.35 alpha:1].CGColor;
         self.toolTip = title;
         self.accessibilityLabel = title;
         _image = [[NSImageView alloc] initWithFrame:self.bounds];
@@ -29,6 +29,8 @@
         _image.image = [NSImage imageWithSystemSymbolName:@"ellipsis" accessibilityDescription:@"Loading"];
         [self addSubview:_image];
         if (contact) {
+            self.accessibilityElement = YES;
+            self.accessibilityRole = NSAccessibilityButtonRole;
             _label = [NSTextField labelWithString:title];
             _label.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium];
             _label.alignment = NSTextAlignmentCenter;
@@ -37,6 +39,25 @@
         }
     }
     return self;
+}
+
+- (BOOL)wantsUpdateLayer { return _label != nil; }
+
+- (void)updateLayer {
+    HGBUpdateSelection(self, self.enclosingScrollView);
+}
+
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    if (_label) self.needsDisplay = YES;
+}
+
+- (BOOL)accessibilityPerformPress {
+    HGBBoard *board = (HGBBoard *)self.enclosingScrollView;
+    if (!_label || !board) return NO;
+    [self.window makeFirstResponder:board];
+    [board selectIndex:self.index];
+    return YES;
 }
 
 - (void)layout {
@@ -109,6 +130,34 @@
 }
 
 - (BOOL)acceptsFirstResponder { return YES; }
+
+- (void)refreshSelection:(NSNotification *)note {
+    if (_mode == hgb_Mode_Contact) _cards[@(_position.index)].needsDisplay = YES;
+}
+
+- (BOOL)becomeFirstResponder {
+    BOOL accepted = [super becomeFirstResponder];
+    if (accepted) [self refreshSelection:nil];
+    return accepted;
+}
+
+- (BOOL)resignFirstResponder {
+    BOOL accepted = [super resignFirstResponder];
+    if (accepted) [self refreshSelection:nil];
+    return accepted;
+}
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    if (_mode != hgb_Mode_Contact) return;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    for (NSString *name in @[NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification]) {
+        [center removeObserver:self name:name object:nil];
+        if (self.window) [center addObserver:self selector:@selector(refreshSelection:) name:name object:self.window];
+    }
+    [self refreshSelection:nil];
+}
+
 - (BOOL)fitting { return _requested == 0; }
 - (double)zoom {
     if (_mode == hgb_Mode_Continuous && _plan.range.end)
@@ -249,7 +298,10 @@
             [self.documentView addSubview:card];
         }
         card.frame = [self frameFor:i];
-        card.layer.borderWidth = i == _position.index && _mode == hgb_Mode_Contact ? 2 : 0;
+        if (_mode == hgb_Mode_Contact && card.accessibilitySelected != (i == _position.index)) {
+            card.accessibilitySelected = i == _position.index;
+            card.needsDisplay = YES;
+        }
         [self load:card];
     }
 }
