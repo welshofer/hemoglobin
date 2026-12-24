@@ -13,6 +13,7 @@ typedef NS_ENUM(NSInteger, HGBDocumentOrder) { HGBOriginalOrder, HGBFilename, HG
 @property (nonatomic) BOOL browserVisible;
 @property (nonatomic) HGBDocumentOrder sortOrder;
 @property (nonatomic, copy) void (^onSelect)(NSArray<NSURL *> *files, NSUInteger index);
+@property (nonatomic, copy) void (^onRead)(void);
 - (instancetype)initWithFolder:(NSString *)name files:(NSArray<NSURL *> *)files
                         reader:(HGBReader *)reader canvas:(NSView *)canvas;
 - (void)selectDocument:(NSUInteger)index;

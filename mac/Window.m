@@ -430,6 +430,12 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
         _browser.onSelect = ^(NSArray<NSURL *> *visible, NSUInteger index) {
             [weakSelf browse:visible index:index];
         };
+        _browser.onRead = ^{
+            HGBWindow *owner = weakSelf;
+            if (owner.viewer.kind == hgb_Kind_Loading) [owner.window makeFirstResponder:nil];
+            else if (owner.viewer.kind == hgb_Kind_Failed) NSBeep();
+            else [owner focusReader];
+        };
     }
     _files = _browser ? _browser.files : files;
     _showThumbnails = _browser || _files.count > 1;
