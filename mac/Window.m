@@ -20,14 +20,22 @@ static NSImage *Symbol(NSString *name, NSString *label) {
 
 - (BOOL)getObjectValue:(id *)object forString:(NSString *)string errorDescription:(NSString **)error {
     NSString *text = [string stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    NSCharacterSet *invalid = [NSCharacterSet characterSetWithCharactersInString:@"0123456789"].invertedSet;
     uint64_t low = MAX(1, self.minimum);
-    if (!text.length || text.length > 18 || [text rangeOfCharacterFromSet:invalid].location != NSNotFound ||
-        (uint64_t)text.longLongValue < low || (uint64_t)text.longLongValue > self.count) {
+    NSNumber *value = nil;
+    if (text.length && text.length <= 18 &&
+        [text rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location == NSNotFound) {
+        NSNumberFormatter *parser = [NSNumberFormatter new];
+        parser.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        parser.allowsFloats = NO;
+        NSRange range = NSMakeRange(0, text.length);
+        if (![parser getObjectValue:&value forString:text range:&range error:nil] ||
+            range.location || range.length != text.length) value = nil;
+    }
+    if (!value || value.unsignedLongLongValue < low || value.unsignedLongLongValue > self.count) {
         if (error) *error = [NSString stringWithFormat:@"Enter a whole number from %llu to %llu.", low, self.count];
         return NO;
     }
-    if (object) *object = @(text.longLongValue);
+    if (object) *object = value;
     return YES;
 }
 @end
