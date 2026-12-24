@@ -86,6 +86,7 @@
     NSMutableDictionary<NSNumber *, HGBCard *> *_cards;
     NSMutableData *_geometry;
     hgb_Board _plan;
+    hgb_Span _visible;
     NSSize _viewport;
     double _requested;
     BOOL _updating;
@@ -126,7 +127,7 @@
     [_reader cancelAll];
     for (HGBCard *card in _cards.allValues) [card removeFromSuperview];
     [_cards removeAllObjects];
-    [self refresh];
+    [self refreshForScroll:NO];
 }
 
 - (BOOL)acceptsFirstResponder { return YES; }
@@ -201,7 +202,7 @@
     CGFloat y = center ? NSMidY(selected) - size.height * 0.5 : NSMinY(selected) + v * NSHeight(selected) - anchor.y;
     if (center && _mode == hgb_Mode_Continuous) y = NSMinY(selected) - 16;
     [self.documentView scrollPoint:NSMakePoint(x, y)];
-    [self refresh];
+    [self refreshForScroll:NO];
     _updating = NO;
     if (self.didChange) self.didChange();
 }
@@ -282,10 +283,12 @@
     }];
 }
 
-- (void)refresh {
+- (void)refreshForScroll:(BOOL)scrollOnly {
     NSRect rect = self.documentVisibleRect;
     hgb_Span visible = hgb_visible(&_plan, NSMinY(rect), rect.size.height, _geometry.bytes,
                                    _geometry.length / sizeof(hgb_Tile));
+    if (scrollOnly && visible.start == _visible.start && visible.end == _visible.end) return;
+    _visible = visible;
     for (NSNumber *key in _cards.allKeys) {
         if (key.unsignedLongValue >= visible.start && key.unsignedLongValue < visible.end) continue;
         [_cards[key].job cancel];
@@ -294,6 +297,7 @@
     }
     for (NSUInteger i = visible.start; i < visible.end; i++) {
         HGBCard *card = _cards[@(i)];
+        if (scrollOnly && card) continue;
         if (!card) {
             NSString *title = _book ? [NSString stringWithFormat:@"%lu", i + 1] : _files[i].lastPathComponent;
             card = [[HGBCard alloc] initWithTitle:title contact:_mode == hgb_Mode_Contact];
@@ -319,7 +323,7 @@
             if (self.didChange) self.didChange();
         }
     }
-    [self refresh];
+    [self refreshForScroll:YES];
 }
 
 - (void)selectIndex:(NSUInteger)index {
@@ -330,7 +334,7 @@
         return;
     }
     [self.documentView scrollRectToVisible:[self frameFor:index]];
-    [self refresh];
+    [self refreshForScroll:NO];
     if (self.didChange) self.didChange();
 }
 
