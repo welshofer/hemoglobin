@@ -511,6 +511,22 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     Choose(pdf, @"Zoom In");
     Check(pdf.board.zoom > 1 && pdf.board.position.index == 999 && pdf.board.documentView.subviews.count < visible,
           @"Resizing the sheet lost the selected page or did not enlarge thumbnails");
+    [pdf.board zoomTo:2.5];
+    NSView *last = [pdf.board valueForKey:@"cards"][@999];
+    NSImageView *preview = [last valueForKey:@"image"];
+    WaitFor(^BOOL{ return [[last valueForKey:@"job"] isFinished]; }, @"large contact preview");
+    __block BOOL delivered = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{ delivered = YES; });
+    WaitFor(^BOOL{ return delivered && preview.image.size.height > 200; }, @"large preview delivery");
+    NSImage *largePreview = preview.image;
+    [pdf.board zoomTo:0.5];
+    Check(last == [pdf.board valueForKey:@"cards"][@999] && preview.image == largePreview,
+          @"Shrinking replaced the visible card or blanked its preview");
+    WaitFor(^BOOL{ return preview.image.size.height >= 64 &&
+        preview.image.size.height < largePreview.size.height / 2; }, @"smaller visible page bitmap");
+    [pdf.board zoomTo:2.5];
+    WaitFor(^BOOL{ return preview.image.size.height == largePreview.size.height; }, @"restored page detail");
+    Check(pdf.board.position.index == 999, @"Resizing the page preview moved the selection");
     Choose(pdf, @"Actual Size");
     Check(pdf.board.zoom == 1 && !pdf.board.fitting, @"Contact sheet scale did not reset");
     Choose(pdf, @"Zoom to Fit");

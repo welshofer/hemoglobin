@@ -205,7 +205,9 @@ For an image collection, continuous and paired modes arrange the files; PDFs
 in a file layout are represented by their first page. Open one to read it.
 
 **Contact Sheet** shows pages of the current PDF or the files in an image
-collection. It only requests thumbnails for visible rows. Pinch or use the
+collection. It only requests thumbnails for visible rows. After a large
+zoom-out, visible cards keep their image until a smaller preview is ready.
+Pinch or use the
 zoom commands to change the card size (50–250%; 100% resets the standard
 size, fit adjusts the column count to the window). Click or use the arrow
 keys to select. Double-click or press Return to open the selection. Escape
