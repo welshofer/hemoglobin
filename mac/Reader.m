@@ -1,4 +1,5 @@
 #import "Reader.h"
+#import "PDFRename.h"
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -97,6 +98,7 @@ NSSize HGBPDFCropSize(PDFPage *page) {
 @implementation HGBAsset {
     NSDate *_modified;
     NSNumber *_device, *_fileNumber;
+    NSString *_downloadName, *_paperTitle;
 }
 
 - (void)dealloc {
@@ -105,6 +107,10 @@ NSSize HGBPDFCropSize(PDFPage *page) {
 
 - (NSUInteger)rasterBytes {
     return _image ? CGImageGetBytesPerRow(_image) * CGImageGetHeight(_image) : 0;
+}
+
+- (NSString *)titleForDownload:(NSURL *)file {
+    return [_downloadName isEqualToString:file.lastPathComponent] ? _paperTitle : nil;
 }
 
 - (BOOL)needsResamplingForTarget:(HGBTarget)target exactFit:(BOOL)exactFit {
@@ -187,6 +193,12 @@ NSSize HGBPDFCropSize(PDFPage *page) {
             BOOL ok = [self renderPage:[_pdf pageAtIndex:0] target:target error:error];
             _pdf = nil; // A cached cover must not retain the document.
             return ok;
+        }
+        BOOL download;
+        HGBArXivID(url.lastPathComponent.stringByDeletingPathExtension, &download);
+        if (download) {
+            _downloadName = url.lastPathComponent;
+            _paperTitle = [HGBPaperFilename(_pdf, @"", hgb_paper_name, NULL) stringByDeletingPathExtension];
         }
         return YES;
     }

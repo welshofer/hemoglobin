@@ -1150,6 +1150,10 @@ static void CheckRenames(NSURL *dir, BOOL snapshots) {
     RunCLI(@[@"rename-pdfs", @"--apply", first.path], 1);
 
     HGBWindow *reading = Open(@[first], hgb_Kind_Pdf);
+    Check([reading.window.title isEqual:first.lastPathComponent] &&
+          [reading.window.subtitle hasPrefix:@"Light and Terrain - A Field Guide"] &&
+          [HGBFileKey(reading.window.representedURL) isEqual:HGBFileKey(first)],
+          @"A heading did not identify the original download in the reader");
     HGBRenameReview *review = [[HGBRenameReview alloc] initWithFolder:folder];
     __block NSUInteger moves = 0;
     review.onMove = ^(NSDictionary<NSString *,NSURL *> *urls) {
@@ -1190,10 +1194,12 @@ static void CheckRenames(NSURL *dir, BOOL snapshots) {
     Check([bytes isEqualToData:[NSData dataWithContentsOfURL:to]], @"The PDF contents changed");
     Check([reading.window.title isEqualToString:filename],
           [NSString stringWithFormat:@"Expected %@ in viewer, got %@ (%@)", filename, reading.window.title, reading.window.representedURL]);
+    Check([reading.window.subtitle hasPrefix:@"PDF"], @"Renamed paper still duplicated its title in the subtitle");
     [Button(view, @"Undo Renames") performClick:nil];
     WaitFor(^BOOL{ return moves == 4; }, @"undoing reviewed names");
     Check([reading.window.title isEqualToString:first.lastPathComponent] && [fm fileExistsAtPath:first.path],
           @"Undo did not restore the name in the window and on disk");
+    Check([reading.window.subtitle hasPrefix:@"Light and Terrain - A Field Guide"], @"Undo lost the download title");
     [review close];
     [reading close];
     NSString *result = RunCLI(@[@"rename-pdfs", @"--arxiv-only", @"--apply", folder.path], 0);
@@ -1443,6 +1449,9 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     Check(reader.viewer.file == 8, [NSString stringWithFormat:@"Expected original index 8, got %llu after %@",
           reader.viewer.file, browser.filterField.stringValue]);
     WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 8; }, @"open filtered result");
+    Check([reader.window.title isEqual:@"2410.01234v2.pdf"] && [reader.window.subtitle hasPrefix:titles[8]] &&
+          [reader.window.subtitle containsString:@"File 9 of 9"], @"Missing filtered download title or file position");
+    if (snapshots) Snapshot(reader, [dir URLByAppendingPathComponent:@"PaperTitle.png"], NO);
     uint64_t resultTicket = reader.viewer.ticket;
     NSMenuItem *nextPage = [[NSApp.mainMenu itemWithTitle:@"Go"].submenu itemWithTitle:@"Next"];
     Check(browser.hasBrowserFocus && ![(id<NSMenuItemValidation>)reader validateMenuItem:nextPage],
