@@ -42,4 +42,5 @@
 - (IBAction)zoomToSelection:(id)sender;
 - (IBAction)rotateImage:(id)sender;
 - (IBAction)flipImage:(id)sender;
+- (IBAction)resetImageOrientation:(id)sender;
 @end

@@ -142,6 +142,12 @@
     [self transformImage:CGAffineTransformMakeScale(horizontal ? -1 : 1, horizontal ? 1 : -1)];
 }
 
+- (BOOL)hasOrientationChange { return !CGAffineTransformIsIdentity(_orientation); }
+
+- (void)resetOrientation {
+    [self transformImage:CGAffineTransformInvert(_orientation)];
+}
+
 - (void)zoomTo:(double)zoom {
     NSSize area = self.contentView.bounds.size;
     [self setZoom:zoom around:NSMakePoint(area.width * 0.5, area.height * 0.5)];

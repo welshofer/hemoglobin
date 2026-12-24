@@ -1812,6 +1812,16 @@ static void Run(NSURL *dir, BOOL snapshots) {
     CheckRecycledThumbnail(gallery);
     CheckHiddenThumbnails(gallery);
     CheckFileModes(gallery);
+    [gallery actualSize:nil];
+    HGBAsset *exif = gallery.canvas.asset;
+    Choose(gallery, @"Rotate Left");
+    Choose(gallery, @"Flip Horizontal");
+    Choose(gallery, @"Reset Image Orientation");
+    NSMenuItem *reset = [[NSApp.mainMenu itemWithTitle:@"View"].submenu itemWithTitle:@"Reset Image Orientation"];
+    Check(![(id<NSMenuItemValidation>)gallery validateMenuItem:reset] && gallery.canvas.asset == exif &&
+          gallery.canvas.target.zoom == 1 && gallery.canvas.orientedPixelWidth == 80 &&
+          CGAffineTransformIsIdentity([[gallery.canvas valueForKey:@"raster"] affineTransform]),
+          @"Reset lost manual zoom, replaced the EXIF image or left a user transform");
     Choose(gallery, @"Flip Vertical");
     Choose(gallery, @"Rotate Right");
     [gallery navigate:Command(hgb_Step_Next)];
