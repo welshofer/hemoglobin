@@ -124,7 +124,73 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 }
 @end
 
-@interface HGBWindow () <NSWindowDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSSearchFieldDelegate,
+@interface HGBContents : NSViewController <NSOutlineViewDataSource, NSOutlineViewDelegate>
+@property (nonatomic, strong) PDFOutline *root;
+@property (nonatomic, copy) void (^openPage)(PDFPage *);
+@end
+
+@implementation HGBContents
+- (void)loadView {
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 316, 350)];
+    scroll.hasVerticalScroller = YES;
+    scroll.autohidesScrollers = YES;
+    NSOutlineView *tree = [[NSOutlineView alloc] initWithFrame:scroll.bounds];
+    tree.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    tree.headerView = nil;
+    tree.rowHeight = 26;
+    tree.style = NSTableViewStyleInset;
+    tree.accessibilityLabel = @"Table of Contents";
+    NSTableColumn *heading = [[NSTableColumn alloc] initWithIdentifier:@"Chapter"];
+    heading.editable = NO;
+    [tree addTableColumn:heading];
+    tree.outlineTableColumn = heading;
+    tree.delegate = self;
+    tree.dataSource = self;
+    tree.target = self;
+    tree.action = tree.doubleAction = @selector(chooseChapter:);
+    scroll.documentView = tree;
+    [tree sizeLastColumnToFit];
+    self.view = scroll;
+}
+
+- (NSInteger)outlineView:(NSOutlineView *)tree numberOfChildrenOfItem:(PDFOutline *)item {
+    return (item ?: _root).numberOfChildren;
+}
+
+- (id)outlineView:(NSOutlineView *)tree child:(NSInteger)index ofItem:(PDFOutline *)item {
+    return [(item ?: _root) childAtIndex:index];
+}
+
+- (BOOL)outlineView:(NSOutlineView *)tree isItemExpandable:(PDFOutline *)item {
+    return item.numberOfChildren > 0;
+}
+
+- (NSView *)outlineView:(NSOutlineView *)tree viewForTableColumn:(NSTableColumn *)column item:(PDFOutline *)item {
+    NSTextField *label = [tree makeViewWithIdentifier:column.identifier owner:self];
+    if (!label) {
+        label = [NSTextField labelWithString:@""];
+        label.identifier = column.identifier;
+        label.lineBreakMode = NSLineBreakByTruncatingTail;
+    }
+    label.stringValue = item.label.length ? item.label : @"Untitled section";
+    label.toolTip = label.stringValue;
+    label.textColor = item.numberOfChildren || item.destination.page ? NSColor.labelColor : NSColor.disabledControlTextColor;
+    return label;
+}
+
+- (void)chooseChapter:(NSOutlineView *)tree {
+    if (tree.selectedRow < 0) return;
+    PDFOutline *item = [tree itemAtRow:tree.selectedRow];
+    PDFPage *page = item.destination.page;
+    if (page) _openPage(page);
+    else if (item.numberOfChildren) {
+        if ([tree isItemExpanded:item]) [tree collapseItem:item];
+        else [tree expandItem:item];
+    } else NSBeep();
+}
+@end
+
+@interface HGBWindow () <NSWindowDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSSearchFieldDelegate, NSPopoverDelegate,
                          NSMenuItemValidation, NSTableViewDataSource,
                          NSTableViewDelegate, PDFViewDelegate>
 @end
@@ -141,6 +207,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     NSProgressIndicator *_spinner;
     NSView *_body;
     PDFThumbnailView *_pdfThumbs;
+    NSPopover *_contents;
     NSStackView *_findBar;
     NSSegmentedControl *_findSteps;
     NSOperationQueue *_findQueue;
@@ -247,6 +314,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
+    [_contents close];
     [self removeFindBar];
     _viewer = hgb_open(&_viewer, 0);
     [_browser stop];
@@ -377,6 +445,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 }
 
 - (void)readSelection {
+    [_contents close];
     [self removeFindBar];
     [_position abortEditing];
     [_board removeFromSuperview];
@@ -568,6 +637,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     }
     [_position abortEditing];
     if (mode == hgb_Mode_Contact) {
+        [_contents close];
         [self removeFindBar];
         _returnMode = self.mode;
         _returnIndex = self.position.index;
@@ -745,6 +815,33 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 }
 
 #pragma mark - Commands
+
+- (IBAction)showContents:(id)sender {
+    if (_contents.shown) { [_contents close]; return; }
+    if (![self enabled:@selector(showContents:) tag:0]) return;
+    HGBContents *contents = [HGBContents new];
+    contents.root = _asset.pdf.outlineRoot;
+    __weak HGBWindow *weakSelf = self;
+    contents.openPage = ^(PDFPage *page) {
+        HGBWindow *owner = weakSelf;
+        if (!owner || owner.board || !page.document || page.document != owner.pdfView.document) return;
+        NSUInteger index = [page.document indexForPage:page];
+        [owner->_contents close];
+        [owner goToIndex:index];
+        [owner focusReader];
+    };
+    _contents = [NSPopover new];
+    _contents.delegate = self;
+    _contents.behavior = NSPopoverBehaviorTransient;
+    _contents.contentViewController = contents;
+    [_contents showRelativeToRect:NSMakeRect(12, NSMaxY(_pdfView.bounds) - 2, 1, 1)
+                           ofView:_pdfView preferredEdge:NSRectEdgeMinY];
+    [contents.view.window makeFirstResponder:((NSScrollView *)contents.view).documentView];
+}
+
+- (void)popoverDidClose:(NSNotification *)notification {
+    if (notification.object == _contents) _contents = nil;
+}
 
 static void InfoRow(NSGridView *grid, NSString *name, id value) {
     if (![value isKindOfClass:NSString.class] || ![value length]) return;
@@ -1116,6 +1213,7 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
 - (void)applyPercent:(NSMenuItem *)sender { [self zoomTo:sender.tag / 100.0]; }
 
 - (BOOL)enabled:(SEL)action tag:(NSInteger)tag {
+    if (action == @selector(showContents:)) return !_board && _asset.pdf.outlineRoot.numberOfChildren > 0;
     if (action == @selector(showInformation:)) return _asset && (!_board || _asset.pdf) && !self.window.attachedSheet;
     if (action == @selector(visitHistory:))
         return !_board && _asset.pdf && !_position.currentEditor && !_findField.currentEditor &&

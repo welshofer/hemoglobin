@@ -574,6 +574,40 @@ static HGBWindow *Open(NSArray<NSURL *> *urls, hgb_Kind expected) {
     return window;
 }
 
+static void CheckContents(HGBWindow *reader) {
+    NSMenuItem *command = [[NSApp.mainMenu itemWithTitle:@"Go"].submenu itemWithTitle:@"Table of Contents"];
+    id<NSMenuItemValidation> validator = (id<NSMenuItemValidation>)reader;
+    Check(command && ![validator validateMenuItem:command], @"The unoutlined sample should not offer chapters");
+    PDFDocument *doc = reader.pdfView.document;
+    PDFOutline *root = [PDFOutline new], *part = [PDFOutline new], *chapter = [PDFOutline new];
+    part.label = @"Part One";
+    chapter.label = @"Second chapter";
+    chapter.destination = [[PDFDestination alloc] initWithPage:[doc pageAtIndex:25] atPoint:NSMakePoint(0, 780)];
+    PDFOutline *external = [PDFOutline new];
+    external.label = @"Website";
+    external.action = [[PDFActionURL alloc] initWithURL:[NSURL URLWithString:@"https://example.invalid/"]];
+    [part insertChild:chapter atIndex:0];
+    [root insertChild:part atIndex:0];
+    [root insertChild:external atIndex:1];
+    doc.outlineRoot = root;
+    Check([validator validateMenuItem:command] && [NSApp sendAction:command.action to:reader from:command],
+          @"Missing contents command for an outlined PDF");
+    NSPopover *popup = [reader valueForKey:@"contents"];
+    NSOutlineView *tree = (NSOutlineView *)[(NSScrollView *)popup.contentViewController.view documentView];
+    Check(tree.numberOfRows == 2 && [tree itemAtRow:0] == part, @"Incorrect top-level outline");
+    uint64_t page = reader.viewer.page;
+    double zoom = reader.pdfView.scaleFactor;
+    [tree selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+    [tree sendAction:tree.action to:tree.target];
+    Check(reader.viewer.page == page && !reader.window.attachedSheet, @"External action was dispatched");
+    [tree expandItem:part];
+    Check([tree itemAtRow:1] == chapter, @"Chapter was not available under its parent");
+    [tree selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+    [tree sendAction:tree.action to:tree.target];
+    WaitFor(^BOOL{ return !popup.shown && reader.viewer.page == 25; }, @"chapter page");
+    Check(reader.pdfView.scaleFactor == zoom, @"Chapter navigation reset manual scale");
+}
+
 static void CheckPDFClose(NSURL *book) {
     __weak PDFDocument *released;
     @autoreleasepool {
@@ -1292,6 +1326,7 @@ static void Run(NSURL *dir, BOOL snapshots) {
     [pdf actualSize:nil];
     Check(!pdf.pdfView.autoScales && pdf.pdfView.scaleFactor == 1, @"PDF actual size failed");
     CheckInformation(pdf, @"1000");
+    CheckContents(pdf);
     [pdf fit:nil];
     Check(pdf.pdfView.autoScales, @"PDF fit did not track width");
     CheckFind(pdf, dir, snapshots);

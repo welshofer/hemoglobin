@@ -144,6 +144,7 @@ Photo-only folders and direct selections of files use the original gallery.
 | Previous / next file, even inside a PDF | ⌥← / ⌥→ or ⌥Page Up / ⌥Page Down |
 | First / last file or page | Home / End |
 | Jump to a file or page by number | ⌘L |
+| Table of Contents in a PDF with an outline | ⌥⌘3 |
 | Find in PDF / next match / previous match | ⌘F / ⌘G / ⇧⌘G |
 | Continuous Scroll / Single Page / Two Pages | ⌘1 / ⌘2 / ⌘3 |
 | Contact Sheet | ⌥⌘6 |
@@ -166,6 +167,10 @@ Click the page or file number, or press **⌘L**, to type a destination.
 Press **Return** to go there or **Escape** to cancel. In Two Up the field
 shows the spread, but you can enter either page. With the toolbar hidden,
 **⌘L** opens a dialog instead.
+
+**Go → Table of Contents** opens a PDF's embedded chapter list. Expand
+sections and choose a heading to go to its page. External actions are not
+opened from the outline.
 
 **File → File Information…** shows the file size and kind. PDFs include the
 page count, permissions and any title or author in the metadata. For images,
