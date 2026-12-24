@@ -156,6 +156,7 @@ Photo-only folders and direct selections of files use the original gallery.
 | Jump to a file or page by number | ⌘L |
 | Table of Contents in a PDF with an outline | ⌥⌘3 |
 | Find in PDF / next match / previous match | ⌘F / ⌘G / ⇧⌘G |
+| Use Selection for Find | ⌘E |
 | Continuous Scroll / Single Page / Two Pages | ⌘1 / ⌘2 / ⌘3 |
 | Contact Sheet | ⌥⌘6 |
 | Hide / show / toggle thumbnails or folder browser | ⌥⌘1 / ⌥⌘2 / ⌥⌘S |
@@ -188,6 +189,8 @@ page count, permissions and any title or author in the metadata. For images,
 compare the original dimensions with the current in-memory preview.
 
 Choose **Edit → Find…** to search selectable PDF text from the current page.
+Or select a continuous passage on one page and press **⌘E**. **⌘G** then
+advances past that occurrence. The query stays in this window.
 Search ignores case, wraps at either end and stays within a page for each
 match. Press Return or Shift-Return to move between matches. Escape in the
 field or **Done** closes the row. Find reuses a separate PDF reader for hits.
