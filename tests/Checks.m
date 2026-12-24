@@ -400,6 +400,21 @@ static void CheckFind(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     [pdf actualSize:nil];
     [pdf navigate:Command(hgb_Step_First)];
     NSRect original = pdf.pdfView.frame;
+    NSMenuItem *use = [[NSApp.mainMenu itemWithTitle:@"Edit"].submenu itemWithTitle:@"Use Selection for Find"];
+    [pdf.pdfView clearSelection];
+    Check([use.keyEquivalent isEqual:@"e"] && ![(id<NSMenuItemValidation>)pdf validateMenuItem:use],
+          @"Command-E should require a PDF selection");
+    PDFPage *first = [pdf.pdfView.document pageAtIndex:0];
+    pdf.pdfView.currentSelection = [first selectionForRange:[first.string rangeOfString:@"terrain"]];
+    FindCommand(pdf, @"Use Selection for Find");
+    Check([pdf.findField.stringValue isEqual:@"terrain"] && pdf.viewer.page == 0 &&
+          ![(id<NSMenuItemValidation>)pdf validateMenuItem:use], @"Selection was lost or Command-E stole field focus");
+    FindCommand(pdf, @"Find Next");
+    WaitFor(^BOOL{ return pdf.viewer.page == 1 && [pdf.pdfView.currentSelection.string isEqual:@"terrain"]; },
+            @"advancing beyond selected text");
+    FindCommand(pdf, @"Find Previous");
+    WaitFor(^BOOL{ return pdf.viewer.page == 0; }, @"returning to the original selected text");
+    [(NSTextView *)pdf.findField.currentEditor doCommandBySelector:@selector(cancelOperation:)];
     FindCommand(pdf, @"Find…");
     Check(pdf.findField.currentEditor && NSHeight(pdf.pdfView.frame) < NSHeight(original), @"Find should have keyboard focus and its own row");
     Check(NSWidth(pdf.findField.bounds) > 200, @"The Find field collapsed at a normal window size");

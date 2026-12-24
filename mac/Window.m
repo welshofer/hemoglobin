@@ -1072,6 +1072,24 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
     [_findField selectText:nil];
 }
 
+- (IBAction)findPDFSelection:(id)sender {
+    if (![self enabled:@selector(findPDFSelection:) tag:0]) return;
+    PDFSelection *selection = _pdfView.currentSelection;
+    PDFPage *page = selection.pages.firstObject;
+    NSString *text = selection.string;
+    if (!text.length) { NSBeep(); return; }
+    [self cancelSearch];
+    [self findInPDF:sender];
+    _query = text.copy;
+    _findField.stringValue = _query;
+    [_findField selectText:nil];
+    _found = selection;
+    _matchPage = [_asset.pdf indexForPage:page];
+    _matchRange = [selection rangeAtIndex:0 onPage:page];
+    _findSteps.enabled = YES;
+    _findStatus.stringValue = [NSString stringWithFormat:@"Page %lu", _matchPage + 1];
+}
+
 - (void)cancelSearch {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(findMatch:) object:nil];
     [_search cancel];
@@ -1278,6 +1296,14 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
         return !_board && _asset.pdf && !_position.currentEditor && !_findField.currentEditor &&
             (tag ? _pdfView.canGoForward : _pdfView.canGoBack);
     if (action == @selector(findInPDF:)) return !_board && _asset.pdf.allowsCopying;
+    if (action == @selector(findPDFSelection:)) {
+        if (_board || !_asset.pdf.allowsCopying || _position.currentEditor ||
+            _findField.currentEditor || _browser.hasBrowserFocus) return NO;
+        PDFSelection *selection = _pdfView.currentSelection;
+        PDFPage *page = selection.pages.firstObject;
+        return selection.pages.count == 1 && page.document == _asset.pdf &&
+            [selection numberOfTextRangesOnPage:page] == 1 && [selection rangeAtIndex:0 onPage:page].length;
+    }
     if (action == @selector(findMatch:))
         return !_board && _asset.pdf.allowsCopying && _findField.stringValue.length &&
             (_findSteps.enabled || ![_query isEqual:_findField.stringValue]);

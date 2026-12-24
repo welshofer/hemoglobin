@@ -22,6 +22,7 @@
 - (IBAction)showInformation:(id)sender;
 - (IBAction)goToNumber:(id)sender;
 - (IBAction)findInPDF:(id)sender;
+- (IBAction)findPDFSelection:(id)sender;
 - (IBAction)filterDocuments:(id)sender;
 - (IBAction)sortDocuments:(id)sender;
 - (IBAction)findMatch:(id)sender;
