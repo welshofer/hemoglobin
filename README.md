@@ -177,6 +177,9 @@ Continuous Scroll fits the width, Single Page fits a page, and Two Pages fits
 a spread (1–2, 3–4, …). Left/right move by a spread in Two Pages. Manual
 zoom carries across these layouts.
 
+Turn off **View → Show Page Breaks** to read across PDF page boundaries
+without gaps. Turn it back on to restore the original spacing in that window.
+
 Click the page or file number, or press **⌘L**, to type a destination.
 Press **Return** to go there or **Escape** to cancel. In Two Up the field
 shows the spread, but you can enter either page. With the toolbar hidden,

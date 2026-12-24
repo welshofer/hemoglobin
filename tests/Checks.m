@@ -489,6 +489,14 @@ static void CheckFind(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
           pdf.mode == hgb_Mode_Single && pdf.pdfView.scaleFactor == 1, @"Closing Find changed reading state");
 }
 
+static CGFloat PageGap(PDFView *view) {
+    NSUInteger last = view.document.pageCount - 1;
+    PDFPage *first = [view.document pageAtIndex:last - 1], *second = [view.document pageAtIndex:last];
+    NSRect a = [view convertRect:[first boundsForBox:view.displayBox] fromPage:first];
+    NSRect b = [view convertRect:[second boundsForBox:view.displayBox] fromPage:second];
+    return fabs(NSMidY(a) - NSMidY(b)) - (NSHeight(a) + NSHeight(b)) / 2;
+}
+
 static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     NSMenu *view = [NSApp.mainMenu itemWithTitle:@"View"].submenu;
     NSDictionary *bindings = @{@"Single Page": @"2", @"Two Pages": @"3", @"Continuous Scroll": @"1",
@@ -537,9 +545,24 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     ClickLayout(pdf, 1);
     Check(pdf.pdfView.displayMode == kPDFDisplaySinglePageContinuous && pdf.pdfView.scaleFactor == 1 &&
           !pdf.pdfView.autoScales, @"Manual zoom was lost when switching modes");
+    [pdf navigate:Command(hgb_Step_Last)];
+    PDFPage *endPage = [pdf.pdfView.document pageAtIndex:999];
+    WaitFor(^BOOL{ return [pdf.pdfView.visiblePages containsObject:endPage]; }, @"last page before removing breaks");
+    CGFloat gap = PageGap(pdf.pdfView);
+    NSMenuItem *breaks = [view itemWithTitle:@"Show Page Breaks"];
+    Choose(pdf, @"Show Page Breaks");
+    WaitFor(^BOOL{ return [pdf.pdfView.visiblePages containsObject:endPage]; }, @"last page after removing breaks");
+    Check(gap > 1 && fabs(PageGap(pdf.pdfView)) < 1 && pdf.viewer.page == 999,
+          [NSString stringWithFormat:@"Page gap %.1f to %.1f, page %llu, top margin %.1f",
+              gap, PageGap(pdf.pdfView), pdf.viewer.page, pdf.pdfView.pageBreakMargins.top]);
+    Choose(pdf, @"Show Page Breaks");
+    Check(fabs(PageGap(pdf.pdfView) - gap) < 1 && pdf.pdfView.scaleFactor == 1 && !pdf.pdfView.autoScales &&
+          pdf.viewer.page == 999, @"Restoring the original PDF margins changed page or magnification");
+    [pdf navigate:Command(hgb_Step_First)];
     Choose(pdf, @"Zoom to Fit");
     ClickLayout(pdf, 3);
     ClickLayout(pdf, 3);
+    Check(![(id<NSMenuItemValidation>)pdf validateMenuItem:breaks], @"Page breaks enabled in Contact Sheet");
     Check(![(id<NSMenuItemValidation>)pdf validateMenuItem:back], @"Contact Sheet exposed hidden PDF history");
     Check(pdf.board.position.count == 1000 && pdf.pdfView.hidden, @"Sheet did not use the PDF page count");
     Snapshot(pdf, snapshots ? [dir URLByAppendingPathComponent:@"Contact.png"] : nil, YES);

@@ -92,6 +92,7 @@ static void FileStep(NSMenu *menu, NSString *title, unichar arrow, unichar pageK
     NSMenuItem *sheet = [view addItemWithTitle:@"Contact Sheet" action:@selector(changeMode:) keyEquivalent:@"6"];
     sheet.tag = hgb_Mode_Contact;
     sheet.keyEquivalentModifierMask = optionCommand;
+    [view addItemWithTitle:@"Show Page Breaks" action:@selector(togglePageBreaks:) keyEquivalent:@""];
     [view addItem:NSMenuItem.separatorItem];
     [view addItemWithTitle:@"Actual Size" action:@selector(actualSize:) keyEquivalent:@"0"];
     [view addItemWithTitle:@"Zoom to Fit" action:@selector(fit:) keyEquivalent:@"9"];
