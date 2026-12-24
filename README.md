@@ -112,7 +112,9 @@ Open a folder containing PDFs to get three resizable panes:
    **arXiv**, **Uncategorized**, **Unavailable** or **Images** when applicable.
 2. **Documents** shows the current selection as covers or a list. Switch with
    the two buttons above the documents. A readable title is shown when one is
-   available; the original filename is in the tooltip.
+   available; the original filename is in the tooltip. A stronger accent
+   outline marks keyboard focus. The current document stays outlined when
+   you move focus to the reader.
 3. **Reader** shows the selected document with the same page layouts, text
    selection, zoom and navigation as when opening it directly.
 
