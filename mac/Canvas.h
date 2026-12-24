@@ -7,4 +7,5 @@
 @property (nonatomic, copy) void (^didZoom)(void);
 - (void)displayAsset:(HGBAsset *)asset;
 - (void)zoomTo:(double)zoom;
+- (void)rotateClockwise:(BOOL)clockwise;
 @end

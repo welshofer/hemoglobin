@@ -152,6 +152,7 @@ Photo-only folders and direct selections of files use the original gallery.
 | Zoom in / out | ⌘+ / ⌘− |
 | Actual size / zoom to fit | ⌘0 / ⌘9 |
 | Zoom to selected PDF text | ⌘* |
+| Rotate the single-image view right / left | ⌘R / ⇧⌘R |
 | Hide or show the toolbar | ⌥⌘T |
 | Full screen | ⌃⌘F |
 
@@ -201,7 +202,8 @@ goes back without moving your original selection.
 
 An image's 100% scale maps one source pixel to one physical display pixel.
 Pinch or Option-scroll in the single-image view to zoom under the pointer.
-Drag to pan. Fit follows window size without enlarging small images. A
+Drag to pan. Rotation affects only the current view, resets on file changes,
+and never rewrites the image. Fit follows window size without enlarging small images. A
 directly opened PDF gets a page sidebar; a multi-file selection gets a file
 sidebar with covers.
 

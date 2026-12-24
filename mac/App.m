@@ -93,6 +93,10 @@ static void FileStep(NSMenu *menu, NSString *title, unichar arrow, unichar pageK
     [view addItemWithTitle:@"Zoom Levels" action:nil keyEquivalent:@""].submenu = [HGBWindow zoomLevels];
     [view addItemWithTitle:@"Zoom to Selection" action:@selector(zoomToSelection:) keyEquivalent:@"*"];
     [view addItem:NSMenuItem.separatorItem];
+    [view addItemWithTitle:@"Rotate Right" action:@selector(rotateImage:) keyEquivalent:@"r"].tag = 1;
+    [view addItemWithTitle:@"Rotate Left" action:@selector(rotateImage:) keyEquivalent:@"r"]
+        .keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+    [view addItem:NSMenuItem.separatorItem];
     [view addItemWithTitle:@"Toggle Toolbar" action:@selector(toggleToolbarShown:) keyEquivalent:@"t"]
         .keyEquivalentModifierMask = optionCommand;
     [view addItemWithTitle:@"Enter Full Screen" action:@selector(toggleFullScreen:) keyEquivalent:@"f"]
