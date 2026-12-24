@@ -118,6 +118,11 @@ Open a folder containing PDFs to get three resizable panes:
 3. **Reader** shows the selected document with the same page layouts, text
    selection, zoom and navigation as when opening it directly.
 
+Use **View → Sort Documents By** for filename, title, most pages or fewest
+pages. The sort applies to this window's documents pane, not to files on disk.
+Unknown page counts sort last. **Original Order** restores the opening order
+used by the file navigation shortcuts, even after a rename.
+
 Press **⇧⌘F** to narrow the documents pane by title or filename. Typing
 doesn't move the reader, even when nothing matches. Return opens the first
 match; Escape clears the filter. Changing categories also clears the text.

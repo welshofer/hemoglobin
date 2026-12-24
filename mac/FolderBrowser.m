@@ -202,6 +202,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     HGBReader *_reader;
     NSArray<NSURL *> *_allFiles;
     NSArray<NSURL *> *_results;
+    NSArray<NSURL *> *_sorted;
     NSArray<HGBCategory *> *_groups;
     NSMutableDictionary<NSURL *, HGBPaperInfo *> *_info;
     NSProgress *_progress;
@@ -439,7 +440,8 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     }
     _groups = [_groups arrayByAddingObjectsFromArray:groups];
     [self refreshCategories];
-    if (_filterField.stringValue.length) [self refreshDocuments:_selected];
+    _sorted = nil;
+    if (_filterField.stringValue.length || _sortOrder != HGBOriginalOrder) [self refreshDocuments:_selected];
 }
 
 - (void)stop {
@@ -463,6 +465,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     if (!updated) return;
     _allFiles = updated;
     _files = [_allFiles objectsAtIndexes:_groups[_group].members];
+    _sorted = nil;
     [self refreshDocuments:_selected];
     if (_indexing) [self indexFolder];
 }
@@ -527,6 +530,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     _filterField.stringValue = @"";
     _group = index;
     _files = [_allFiles objectsAtIndexes:_groups[index].members];
+    _sorted = nil;
     NSUInteger selected = [_files indexOfObject:current];
     [self refreshDocuments:selected == NSNotFound ? 0 : selected];
     if (self.onSelect) self.onSelect(_files, _selected);
@@ -556,12 +560,38 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     [self refreshDocuments:_selected];
 }
 
+- (void)setSortOrder:(HGBDocumentOrder)order {
+    if (order == _sortOrder) return;
+    _sortOrder = order;
+    _sorted = nil;
+    [self refreshDocuments:_selected];
+}
+
+- (NSComparisonResult)compareFile:(NSURL *)a with:(NSURL *)b {
+    HGBPaperInfo *left = _info[a], *right = _info[b];
+    if (_sortOrder == HGBTitle) {
+        NSComparisonResult result = [(left.title ?: a.lastPathComponent) localizedStandardCompare:(right.title ?: b.lastPathComponent)];
+        if (result != NSOrderedSame) return result;
+    } else if ((_sortOrder == HGBMostPages || _sortOrder == HGBFewestPages) && left.pageCount != right.pageCount) {
+        if (!left.pageCount) return NSOrderedDescending;
+        if (!right.pageCount) return NSOrderedAscending;
+        BOOL first = _sortOrder == HGBMostPages ? left.pageCount > right.pageCount : left.pageCount < right.pageCount;
+        return first ? NSOrderedAscending : NSOrderedDescending;
+    }
+    return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
+}
+
 - (void)refreshDocuments:(NSUInteger)index {
     NSString *query = [_filterField.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    _results = _files;
+    if (!_sorted && _sortOrder != HGBOriginalOrder) {
+        _sorted = [_files sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
+            return [self compareFile:a with:b];
+        }];
+    }
+    _results = _sorted ?: _files;
     if (query.length) {
         NSMutableArray *matches = [NSMutableArray array];
-        for (NSURL *file in _files) {
+        for (NSURL *file in _results) {
             if ([file.lastPathComponent localizedStandardContainsString:query] ||
                 [_info[file].title localizedStandardContainsString:query]) [matches addObject:file];
         }
@@ -579,7 +609,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 - (void)selectDocument:(NSUInteger)index {
     if (index >= _files.count) return;
     _selected = index;
-    // Filtering changes the presentation only; the reader still indexes the full category.
+    // Sorting and filtering change only presentation; the reader indexes the full category.
     NSUInteger row = _results == _files ? index : [_results indexOfObject:_files[index]];
     _syncing = YES;
     _documents.allowsEmptySelection = row == NSNotFound;

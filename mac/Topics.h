@@ -10,6 +10,7 @@
 @interface HGBPaperInfo : NSObject
 @property (nonatomic, readonly) NSString *title;
 @property (nonatomic, readonly) NSString *detail;
+@property (nonatomic, readonly) NSUInteger pageCount;
 @property (nonatomic, readonly) BOOL unavailable;
 @end
 

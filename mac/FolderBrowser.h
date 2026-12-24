@@ -1,5 +1,7 @@
 #import "Reader.h"
 
+typedef NS_ENUM(NSInteger, HGBDocumentOrder) { HGBOriginalOrder, HGBFilename, HGBTitle, HGBMostPages, HGBFewestPages };
+
 @interface HGBFolderBrowser : NSSplitViewController
 @property (nonatomic, readonly) NSTableView *categories;
 @property (nonatomic, readonly) NSCollectionView *documents;
@@ -9,6 +11,7 @@
 @property (nonatomic, readonly) BOOL indexing;
 @property (nonatomic, readonly) BOOL hasBrowserFocus;
 @property (nonatomic) BOOL browserVisible;
+@property (nonatomic) HGBDocumentOrder sortOrder;
 @property (nonatomic, copy) void (^onSelect)(NSArray<NSURL *> *files, NSUInteger index);
 - (instancetype)initWithFolder:(NSString *)name files:(NSArray<NSURL *> *)files
                         reader:(HGBReader *)reader canvas:(NSView *)canvas;
