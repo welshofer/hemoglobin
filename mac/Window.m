@@ -1350,6 +1350,10 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
     if ([self enabled:@selector(rotateImage:) tag:0]) [_canvas rotateClockwise:[sender tag] == 1];
 }
 
+- (IBAction)revealPDFSelection:(id)sender {
+    if ([self enabled:@selector(revealPDFSelection:) tag:0]) [_pdfView scrollSelectionToVisible:sender];
+}
+
 - (IBAction)zoomToSelection:(id)sender {
     PDFSelection *selection = _pdfView.currentSelection;
     PDFPage *page = selection.pages.firstObject;
@@ -1430,7 +1434,11 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
     if (action == @selector(customZoom:)) return _asset && !self.window.attachedSheet;
     if (action == @selector(applyPercent:))
         return _asset && tag >= self.minimumZoom * 100 && tag <= self.maximumZoom * 100;
-    if (action == @selector(zoomToSelection:)) return !_board && _asset.pdf && _pdfView.currentSelection.pages.count > 0;
+    if (action == @selector(revealPDFSelection:) || action == @selector(zoomToSelection:)) {
+        if (action == @selector(revealPDFSelection:) && (_position.currentEditor || _findField.currentEditor ||
+            _browser.hasBrowserFocus || _search)) return NO;
+        return !_board && _asset.pdf && _pdfView.currentSelection.pages.count > 0;
+    }
     if (action == @selector(zoomIn:) || action == @selector(zoomOut:) ||
         action == @selector(actualSize:) || action == @selector(fit:)) {
         if (!_asset) return NO;
