@@ -1425,6 +1425,7 @@ static CGSize WindowSize(pid_t pid) {
 enum { Trials = 5 };
 typedef struct {
     double window[Trials], memory[Trials], peak[Trials], cpu[Trials];
+    CGSize first[Trials], sampled[Trials];
 } LaunchSamples;
 
 static double Median(double values[Trials]) {
@@ -1461,7 +1462,12 @@ static void MeasureLaunch(NSURL *bundle, NSURL *file, LaunchSamples *samples, in
           @"Launch Services did not return a fresh instance of the requested application; left it alone");
     @try {
         pid_t pid = instance.processIdentifier;
-        WaitFor(^BOOL{ return WindowSize(pid).width > 0; }, @"new application window");
+        __block CGSize first = CGSizeZero;
+        WaitFor(^BOOL{
+            CGSize current = WindowSize(pid);
+            if (!first.width) first = current;
+            return current.width > 0;
+        }, @"new application window");
         double elapsed = (CACurrentMediaTime() - start) * 1000;
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:2]];
         CGSize size = WindowSize(pid);
@@ -1474,10 +1480,12 @@ static void MeasureLaunch(NSURL *bundle, NSURL *file, LaunchSamples *samples, in
         double cpu = (usage.ri_user_time + usage.ri_system_time) * (double)clock.numer / clock.denom / 1e6;
         double memory = usage.ri_phys_footprint / 1e6;
         double peak = usage.ri_lifetime_max_phys_footprint / 1e6;
-        printf("  %-7s %-15s %8.1f %9.1f %9.1f %9.1f   %.0fx%.0f\n",
+        printf("  %-7s %-15s %8.1f %9.1f %9.1f %9.1f   %gx%g -> %gx%g\n",
                trial < 0 ? "warmup" : "sample", bundle.lastPathComponent.UTF8String, elapsed, memory, peak, cpu,
-               size.width, size.height);
+               first.width, first.height, size.width, size.height);
         if (trial >= 0) {
+            samples->first[trial] = first;
+            samples->sampled[trial] = size;
             samples->window[trial] = elapsed;
             samples->memory[trial] = memory;
             samples->peak[trial] = peak;
@@ -1500,7 +1508,7 @@ static void Benchmark(NSURL *dir) {
     for (NSURL *app in apps) BundleSize(app);
     puts("Fresh processes, OS caches not cleared. Main process sampled 2 s after first normal window (not first paint).");
     for (NSURL *url in @[photo, book]) {
-        printf("\n%s\n  run     app             win (ms)  mem (MB) peak (MB)  CPU (ms)  window (pt)\n",
+        printf("\n%s\n  run     app             win (ms)  mem (MB) peak (MB)  CPU (ms)  first visible -> sampled (pt)\n",
                url.lastPathComponent.UTF8String);
         LaunchSamples samples[2] = {0};
         for (int i = -1; i < Trials; ++i) {
@@ -1510,6 +1518,16 @@ static void Benchmark(NSURL *dir) {
                 MeasureLaunch(apps[1 - first], url, &samples[1 - first], i);
             }
         }
+        int matched = 0, differingBounds = 0;
+        for (int i = 0; i < Trials; ++i) {
+            if (CGSizeEqualToSize(samples[0].sampled[i], samples[1].sampled[i])) matched++;
+            for (int app = 0; app < 2; ++app)
+                if (!CGSizeEqualToSize(samples[app].first[i], samples[app].sampled[i])) differingBounds++;
+        }
+        printf("  First visible bounds differed from sampled in %d/%d runs (may include opening animation).\n",
+               differingBounds, 2 * Trials);
+        printf("  Equal window sizes at memory sampling: %d/%d pairs.\n", matched, Trials);
+        if (matched < Trials) puts("  Different window sizes: medians are not a size-matched comparison.");
         for (NSUInteger i = 0; i < apps.count; i++) {
             LaunchSamples *s = &samples[i];
             printf("  median  %-15s %8.1f %9.1f %9.1f %9.1f\n", apps[i].lastPathComponent.UTF8String,

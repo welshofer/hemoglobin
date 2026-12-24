@@ -296,7 +296,11 @@ Launch time runs from the Launch Services request to the first normal
 on-screen window, **not** first document paint. Two seconds later, the
 benchmark records the main process's physical memory footprint, peak
 footprint and cumulative user plus system CPU time since launch. It also
-reports the actual window dimensions because default view sizes can differ.
+reports each process's first visible and sampled window sizes in points.
+First-visible bounds may include the macOS opening animation. A difference
+between the two observations doesn't establish that the app resized itself.
+Only window sizes at memory sampling are compared across each measured pair.
+Even equal outer dimensions don't imply equal canvas sizes or resize histories.
 Shared services and helper processes aren't included. The separate
 Hemoglobin-only timings measure in-process open and pixel confirmation;
 the latter includes capture overhead and isn't a comparison with Preview.
