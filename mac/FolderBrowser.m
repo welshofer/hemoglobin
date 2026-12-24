@@ -212,7 +212,8 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     NSMutableDictionary<NSURL *, HGBPaperInfo *> *_info;
     NSProgress *_progress;
     NSProgressIndicator *_bar;
-    NSTextField *_status, *_heading;
+    NSTextField *_status, *_heading, *_matchCount;
+    NSStackView *_noMatches;
     NSUInteger _group, _selected;
     NSInteger _topicsHeading;
     BOOL _syncing;
@@ -328,6 +329,10 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     pane.material = NSVisualEffectMaterialContentBackground;
     pane.blendingMode = NSVisualEffectBlendingModeWithinWindow;
     _heading = Caption(@"All PDFs", 14, NSFontWeightSemibold);
+    _matchCount = Caption(@"", 11, NSFontWeightMedium);
+    _matchCount.textColor = NSColor.secondaryLabelColor;
+    [_matchCount setContentCompressionResistancePriority:NSLayoutPriorityDefaultHigh
+                                          forOrientation:NSLayoutConstraintOrientationHorizontal];
     _presentation = [NSSegmentedControl segmentedControlWithImages:
         @[Icon(@"square.grid.2x2", @"Grid"), Icon(@"list.bullet", @"List")]
         trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(changePresentation:)];
@@ -362,8 +367,21 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     _documents.dataSource = self;
     _documents.delegate = self;
     scroll.documentView = _documents;
+    NSTextField *hint = Caption(@"Try a title, author or filename.", 12, NSFontWeightRegular);
+    hint.textColor = NSColor.secondaryLabelColor;
+    NSButton *clear = [NSButton buttonWithTitle:@"Clear Filter" target:self action:@selector(clearFilter:)];
+    _noMatches = [NSStackView stackViewWithViews:@[
+        Caption(@"No Matches", 15, NSFontWeightSemibold), hint, clear
+    ]];
+    _noMatches.orientation = NSUserInterfaceLayoutOrientationVertical;
+    _noMatches.alignment = NSLayoutAttributeCenterX;
+    _noMatches.spacing = 6;
+    [_noMatches setCustomSpacing:14 afterView:hint];
+    _noMatches.translatesAutoresizingMaskIntoConstraints = NO;
     [pane addSubview:scroll];
+    [pane addSubview:_noMatches];
     [pane addSubview:_heading];
+    [pane addSubview:_matchCount];
     [pane addSubview:_presentation];
     [pane addSubview:_filterField];
     [NSLayoutConstraint activateConstraints:@[
@@ -371,7 +389,12 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
         [_heading.centerYAnchor constraintEqualToAnchor:pane.topAnchor constant:28],
         [_presentation.trailingAnchor constraintEqualToAnchor:pane.trailingAnchor constant:-12],
         [_presentation.centerYAnchor constraintEqualToAnchor:_heading.centerYAnchor],
-        [_heading.trailingAnchor constraintLessThanOrEqualToAnchor:_presentation.leadingAnchor constant:-8],
+        [_matchCount.leadingAnchor constraintEqualToAnchor:_heading.trailingAnchor constant:6],
+        [_matchCount.firstBaselineAnchor constraintEqualToAnchor:_heading.firstBaselineAnchor],
+        [_matchCount.trailingAnchor constraintLessThanOrEqualToAnchor:_presentation.leadingAnchor constant:-8],
+        [_noMatches.centerXAnchor constraintEqualToAnchor:scroll.centerXAnchor],
+        [_noMatches.centerYAnchor constraintEqualToAnchor:scroll.centerYAnchor],
+        [_noMatches.widthAnchor constraintLessThanOrEqualToAnchor:scroll.widthAnchor constant:-16],
         [scroll.leadingAnchor constraintEqualToAnchor:pane.leadingAnchor],
         [scroll.trailingAnchor constraintEqualToAnchor:pane.trailingAnchor],
         [_filterField.leadingAnchor constraintEqualToAnchor:pane.leadingAnchor constant:12],
@@ -553,11 +576,17 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
     [self refreshDocuments:_selected filterOnly:YES];
 }
 
+- (void)clearFilter:(id)sender {
+    _filterField.stringValue = @"";
+    [self refreshDocuments:_selected];
+    [self.view.window makeFirstResponder:_documents];
+}
+
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)editor doCommandBySelector:(SEL)command {
     if (control != _filterField) return NO;
     if (command == @selector(cancelOperation:)) {
-        _filterField.stringValue = @"";
-        [self refreshDocuments:_selected];
+        [self clearFilter:control];
+        return YES;
     } else if (command == @selector(insertNewline:)) {
         if (!_results.count) { NSBeep(); return YES; }
         [self chooseDocument:0];
@@ -614,9 +643,12 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
         }
         results = matches;
     }
+    _matchCount.stringValue = query.length ?
+        [NSString stringWithFormat:@"%lu of %lu", results.count, _files.count] : @"";
+    _noMatches.hidden = results.count != 0;
     if (filterOnly && [_results isEqualToArray:results]) return;
     _results = results;
-    _heading.stringValue = _results.count ? _groups[_group].name : @"No matches";
+    _heading.stringValue = _groups[_group].name;
     _heading.toolTip = _groups[_group].name;
     _syncing = YES;
     _documents.allowsEmptySelection = query.length > 0;

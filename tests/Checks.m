@@ -1159,12 +1159,24 @@ static void CheckBrowser(NSURL *dir, BOOL snapshots) {
     Check(filter != nil && browser.hasBrowserFocus, @"Document filter not focused");
     [filter insertText:@"distant horizons" replacementRange:filter.selectedRange];
     WaitFor(^BOOL{ return [browser.documents numberOfItemsInSection:0] == 1; }, @"filter by metadata title");
+    NSView *pane = browser.filterField.superview;
+    Check(HasText(pane, @"1 of 9"), @"Missing document filter count");
     Check(!browser.documents.selectionIndexPaths.count && reader.viewer.ticket == filterTicket,
           @"Filtering the pane changed the open document");
     [filter selectAll:nil];
     [filter insertText:@"nothing matches" replacementRange:filter.selectedRange];
     WaitFor(^BOOL{ return ![browser.documents numberOfItemsInSection:0]; }, @"empty filter");
     Check(reader.viewer.ticket == filterTicket, @"An empty filter discarded the reader");
+    NSButton *clear = Button(pane, @"Clear Filter");
+    Check(clear && !clear.hiddenOrHasHiddenAncestor && HasText(pane, @"All PDFs") && HasText(pane, @"0 of 9"),
+          @"The empty results pane lost its category or recovery action");
+    if (snapshots) Snapshot(reader, [dir URLByAppendingPathComponent:@"EmptyFilter.png"], YES);
+    [clear performClick:nil];
+    Check(clear.hiddenOrHasHiddenAncestor && !browser.filterField.stringValue.length &&
+          [browser.documents numberOfItemsInSection:0] == 9 && reader.viewer.ticket == filterTicket &&
+          browser.documents.selectionIndexPaths.anyObject.item == 8, @"Clearing the filter lost the sorted selection");
+    FindCommand(reader, @"Filter Documents…");
+    filter = (NSTextView *)browser.filterField.currentEditor;
     [filter selectAll:nil];
     [filter insertText:@"RIVERA" replacementRange:filter.selectedRange];
     WaitFor(^BOOL{ return [browser.documents numberOfItemsInSection:0] == 1 &&
