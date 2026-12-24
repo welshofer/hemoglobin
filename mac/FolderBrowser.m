@@ -1,4 +1,5 @@
 #import "FolderBrowser.h"
+#import "Selection.h"
 #import "Topics.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -94,14 +95,7 @@ static NSCollectionViewLayout *DocumentLayout(BOOL grid) {
 }
 
 - (void)updateLayer {
-    NSView *documents = self.enclosingScrollView.documentView;
-    BOOL active = self.window.keyWindow && self.window.firstResponder == documents;
-    NSColor *line = active ? NSColor.controlAccentColor : NSColor.secondaryLabelColor;
-    NSColor *fill = active ? [NSColor.controlAccentColor colorWithAlphaComponent:0.18] :
-                             NSColor.unemphasizedSelectedContentBackgroundColor;
-    self.layer.backgroundColor = self.accessibilitySelected ? fill.CGColor : nil;
-    self.layer.borderColor = line.CGColor;
-    self.layer.borderWidth = self.accessibilitySelected ? (active ? 2.5 : 1) : 0;
+    HGBUpdateSelection(self, self.enclosingScrollView.documentView);
 }
 
 - (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }

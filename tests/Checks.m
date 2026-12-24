@@ -528,6 +528,26 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     WaitFor(^BOOL{ return preview.image.size.height == largePreview.size.height; }, @"restored page detail");
     Check(pdf.board.position.index == 999, @"Resizing the page preview moved the selection");
     Choose(pdf, @"Actual Size");
+    [pdf.board selectIndex:0];
+    NSView *firstCard = [pdf.board valueForKey:@"cards"][@0];
+    NSView *secondCard = [pdf.board valueForKey:@"cards"][@1];
+    Check(secondCard.accessibilityElement && [secondCard accessibilityPerformPress] && pdf.board.position.index == 1,
+          @"Could not select a contact card via accessibility");
+    [pdf.window makeFirstResponder:nil];
+    [pdf.window displayIfNeeded];
+    [CATransaction flush];
+    for (NSView *card in pdf.board.documentView.subviews) {
+        Check(card.accessibilitySelected == (card == secondCard) && card.layer.borderWidth == (card == secondCard ? 1 : 0),
+              @"The inactive contact selection is missing or duplicated");
+    }
+    if (snapshots) Snapshot(pdf, [dir URLByAppendingPathComponent:@"ContactInactive.png"], YES);
+    [pdf.window makeFirstResponder:pdf.board];
+    [pdf.board selectIndex:0];
+    [pdf.window displayIfNeeded];
+    [CATransaction flush];
+    Check(firstCard.accessibilitySelected && !secondCard.accessibilitySelected &&
+          firstCard.layer.borderWidth == (pdf.window.keyWindow ? 2.5 : 1), @"Contact selection did not follow focus");
+    [pdf.board selectIndex:999];
     Check(pdf.board.zoom == 1 && !pdf.board.fitting, @"Contact sheet scale did not reset");
     Choose(pdf, @"Zoom to Fit");
     Check(pdf.board.fitting, @"Contact sheet did not restore auto-fit");

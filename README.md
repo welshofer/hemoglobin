@@ -210,7 +210,8 @@ zoom-out, visible cards keep their image until a smaller preview is ready.
 Pinch or use the
 zoom commands to change the card size (50–250%; 100% resets the standard
 size, fit adjusts the column count to the window). Click or use the arrow
-keys to select. Double-click or press Return to open the selection. Escape
+keys to select. The current card stays outlined when focus moves away, and
+VoiceOver can select a card with Press. Double-click or press Return to open the selection. Escape
 goes back without moving your original selection.
 
 An image's 100% scale maps one source pixel to one physical display pixel.
