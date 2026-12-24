@@ -1665,12 +1665,15 @@ static void Run(NSURL *dir, BOOL snapshots) {
     CheckRecycledThumbnail(gallery);
     CheckHiddenThumbnails(gallery);
     CheckFileModes(gallery);
+    Choose(gallery, @"Flip Vertical");
     Choose(gallery, @"Rotate Right");
     [gallery navigate:Command(hgb_Step_Next)];
     [gallery navigate:Command(hgb_Step_Previous)];
     WaitFor(^BOOL{ return gallery.viewer.kind == hgb_Kind_Image; }, @"rapid file changes");
     Check(gallery.viewer.file == 0 && gallery.canvas.asset.plan.pixels.w == 80, @"Stale image won the race");
     Check(gallery.canvas.target.viewport.w == NSWidth(gallery.canvas.contentView.bounds), @"User rotation followed a different file");
+    Check(CGAffineTransformIsIdentity([[gallery.canvas valueForKey:@"raster"] affineTransform]),
+          @"An image reflection followed the next file");
     [gallery navigate:Command(hgb_Step_Last)];
     WaitFor(^BOOL{ return gallery.viewer.kind == hgb_Kind_Image; }, @"last file");
     Check(gallery.canvas.asset.plan.pixels.w == 320, @"File navigation failed");
@@ -1705,6 +1708,19 @@ static void Run(NSURL *dir, BOOL snapshots) {
     NSData *originalPhoto = [NSData dataWithContentsOfURL:photo];
     double landscapeZoom = image.canvas.zoom;
     HGBAsset *landscape = image.canvas.asset;
+    CALayer *raster = [image.canvas valueForKey:@"raster"];
+    CGPoint marker = CGPointMake(2, 1);
+    Choose(image, @"Flip Horizontal");
+    Check(CGPointEqualToPoint(CGPointApplyAffineTransform(marker, raster.affineTransform), CGPointMake(-2, 1)) &&
+          raster.contents == (__bridge id)landscape.image, @"Horizontal flip replaced or misoriented the raster");
+    if (snapshots) Snapshot(image, [dir URLByAppendingPathComponent:@"Mirrored.png"], YES);
+    Choose(image, @"Rotate Right");
+    Check(CGPointEqualToPoint(CGPointApplyAffineTransform(marker, raster.affineTransform), CGPointMake(1, 2)),
+          @"Clockwise rotation of a reflected image used the source axes");
+    Choose(image, @"Flip Vertical");
+    Choose(image, @"Rotate Left");
+    Check(CGAffineTransformIsIdentity(raster.affineTransform) && image.canvas.asset == landscape &&
+          image.canvas.zoom == landscapeZoom, @"Flip and rotate composition changed the fitted image");
     Choose(image, @"Rotate Right");
     Check(image.canvas.zoom < landscapeZoom && image.canvas.target.zoom == 0 &&
           image.canvas.target.viewport.w == NSHeight(image.canvas.contentView.bounds) && image.canvas.asset == landscape,

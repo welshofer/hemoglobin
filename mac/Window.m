@@ -1350,6 +1350,10 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
     if ([self enabled:@selector(rotateImage:) tag:0]) [_canvas rotateClockwise:[sender tag] == 1];
 }
 
+- (IBAction)flipImage:(id)sender {
+    if ([self enabled:@selector(flipImage:) tag:0]) [_canvas flipHorizontally:[sender tag] == 1];
+}
+
 - (IBAction)revealPDFSelection:(id)sender {
     if ([self enabled:@selector(revealPDFSelection:) tag:0]) [_pdfView scrollSelectionToVisible:sender];
 }
@@ -1403,7 +1407,8 @@ static void InfoRow(NSGridView *grid, NSString *name, id value) {
     if (action == @selector(openSeparately:))
         return _asset && (_browser || _files.count > 1) && self.fileIndex < _files.count && !self.window.attachedSheet;
     if (action == @selector(filterDocuments:)) return _browser != nil;
-    if (action == @selector(rotateImage:)) return !_board && _viewer.kind == hgb_Kind_Image;
+    if (action == @selector(rotateImage:) || action == @selector(flipImage:))
+        return !_board && _viewer.kind == hgb_Kind_Image;
     if (action == @selector(showContents:)) return !_board && _asset.pdf.outlineRoot.numberOfChildren > 0;
     if (action == @selector(showInformation:)) return _asset && (!_board || _asset.pdf) && !self.window.attachedSheet;
     if (action == @selector(visitHistory:))
