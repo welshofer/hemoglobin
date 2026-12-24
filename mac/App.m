@@ -1,4 +1,5 @@
 #import "App.h"
+#import "RenameReview.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static NSMenu *Menu(NSMenu *bar, NSString *title) {
@@ -16,6 +17,7 @@ static void Step(NSMenu *menu, NSString *title, unichar key, hgb_Step direction,
 
 @implementation HGBApp {
     NSMutableArray<HGBWindow *> *_windows;
+    HGBRenameReview *_review;
 }
 
 - (instancetype)init {
@@ -38,6 +40,7 @@ static void Step(NSMenu *menu, NSString *title, unichar key, hgb_Step direction,
     NSMenu *file = Menu(bar, @"File");
     [file addItemWithTitle:@"New Window" action:@selector(newDocument:) keyEquivalent:@"n"].target = self;
     [file addItemWithTitle:@"Open…" action:@selector(openDocument:) keyEquivalent:@"o"].target = self;
+    [file addItemWithTitle:@"Rename PDFs in Folder…" action:@selector(renamePDFs:) keyEquivalent:@""].target = self;
     [file addItem:NSMenuItem.separatorItem];
     [file addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
 
@@ -57,7 +60,13 @@ static void Step(NSMenu *menu, NSString *title, unichar key, hgb_Step direction,
     toggle.keyEquivalentModifierMask = optionCommand;
     toggle.hidden = YES;
     toggle.allowsKeyEquivalentWhenHidden = YES;
-    HGBAddModes(view, nil);
+    [view addItem:NSMenuItem.separatorItem];
+    [view addItemWithTitle:@"Continuous Scroll" action:@selector(changeMode:) keyEquivalent:@"1"].tag = hgb_Mode_Continuous;
+    [view addItemWithTitle:@"Single Page" action:@selector(changeMode:) keyEquivalent:@"2"].tag = hgb_Mode_Single;
+    [view addItemWithTitle:@"Two Pages" action:@selector(changeMode:) keyEquivalent:@"3"].tag = hgb_Mode_TwoPages;
+    NSMenuItem *sheet = [view addItemWithTitle:@"Contact Sheet" action:@selector(changeMode:) keyEquivalent:@"6"];
+    sheet.tag = hgb_Mode_Contact;
+    sheet.keyEquivalentModifierMask = optionCommand;
     [view addItem:NSMenuItem.separatorItem];
     [view addItemWithTitle:@"Actual Size" action:@selector(actualSize:) keyEquivalent:@"0"];
     [view addItemWithTitle:@"Zoom to Fit" action:@selector(fit:) keyEquivalent:@"9"];
@@ -66,6 +75,7 @@ static void Step(NSMenu *menu, NSString *title, unichar key, hgb_Step direction,
     alternate.hidden = YES;
     alternate.allowsKeyEquivalentWhenHidden = YES;
     [view addItemWithTitle:@"Zoom Out" action:@selector(zoomOut:) keyEquivalent:@"-"];
+    [view addItemWithTitle:@"Zoom Levels" action:nil keyEquivalent:@""].submenu = [HGBWindow zoomLevels];
     [view addItemWithTitle:@"Zoom to Selection" action:@selector(zoomToSelection:) keyEquivalent:@"*"];
     [view addItem:NSMenuItem.separatorItem];
     [view addItemWithTitle:@"Toggle Toolbar" action:@selector(toggleToolbarShown:) keyEquivalent:@"t"]
@@ -120,6 +130,29 @@ static void Step(NSMenu *menu, NSString *title, unichar key, hgb_Step direction,
     [panel beginWithCompletionHandler:^(NSModalResponse response) {
         if (response == NSModalResponseOK) [self application:NSApp openURLs:panel.URLs];
     }];
+}
+
+- (void)renamePDFs:(id)sender {
+    if (_review) { [_review showWindow:nil]; return; }
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.allowedContentTypes = @[UTTypeFolder];
+    panel.canChooseDirectories = YES;
+    panel.canChooseFiles = NO;
+    panel.canCreateDirectories = NO;
+    panel.prompt = @"Review Names";
+    panel.message = @"Choose a folder to preview new PDF names. Nothing changes until you confirm.";
+    if ([panel runModal] != NSModalResponseOK) return;
+    _review = [[HGBRenameReview alloc] initWithFolder:panel.URL];
+    __weak HGBApp *weakSelf = self;
+    _review.onMove = ^(NSDictionary<NSString *, NSURL *> *urls) {
+        HGBApp *app = weakSelf;
+        if (app) for (HGBWindow *window in app->_windows) [window updateFileNames:urls];
+    };
+    _review.onClose = ^{
+        HGBApp *app = weakSelf;
+        if (app) app->_review = nil;
+    };
+    [_review showWindow:nil];
 }
 
 - (void)application:(NSApplication *)application openURLs:(NSArray<NSURL *> *)urls {

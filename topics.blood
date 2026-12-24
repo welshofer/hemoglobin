@@ -1,0 +1,151 @@
+namespace hgb
+
+/// A span in the caller's UTF-8 buffer. Explicit subjects need no corroborating file.
+@repr(C)
+@derive(Copy)
+pub struct Term {
+    pub offset: u32
+    pub length: u32
+    pub weight: u32
+    pub explicit: bool
+}
+
+@derive(Copy)
+priv struct Score {
+    priv weight: u32
+    priv explicit: bool
+}
+
+priv struct Candidate {
+    priv label: str
+    priv score: Score
+}
+
+priv fn canonical(term: str) -> str {
+    match term {
+        "ai" | "cs.ai" => "artificial intelligence",
+        "ml" | "cs.lg" | "stat.ml" => "machine learning",
+        "llm" | "llms" | "language model" | "large language models" => "language models",
+        "nlp" | "cs.cl" => "natural language processing",
+        "cs.cv" => "computer vision",
+        "cs.ro" => "robotics",
+        "cs.ne" => "neural networks",
+        "cs.ir" => "information retrieval",
+        "cs.pl" => "programming languages",
+        "cs.ds" => "data structures and algorithms",
+        "cs.hc" => "human-computer interaction",
+        "cs.se" => "software engineering",
+        "cs.dc" => "distributed computing",
+        "cs.db" => "databases",
+        "quant-ph" => "quantum physics",
+        "math.oc" => "optimization and control",
+        "stat.me" => "statistical methods",
+        _ => term.clone(),
+    }
+}
+
+priv fn filler(word: str) -> bool {
+    match word {
+        "about" | "abstract" | "after" | "all pdfs" | "also" | "among" | "analysis" | "approach" | "arxiv" | "article" |
+        "author" | "authors" | "based" | "been" | "between" | "both" | "conference" | "copyright" |
+        "could" | "data" | "different" | "document" | "each" | "example" | "figure" | "first" |
+        "following" | "from" | "have" | "here" | "http" | "https" | "into" | "introduction" |
+        "journal" | "keywords" | "large" | "main" | "method" | "methods" | "more" | "most" | "number" |
+        "only" | "other" | "over" | "page" | "pages" | "paper" | "papers" | "preprint" | "proceedings" |
+        "propose" | "proposed" | "research" | "results" | "review" | "section" | "show" | "some" |
+        "study" | "such" | "than" | "that" | "their" | "these" | "they" | "this" | "through" |
+        "title" | "topics" | "uncategorized" | "unknown" | "unavailable" | "pdf" |
+        "under" | "university" | "untitled" | "used" | "using" | "version" | "were" | "what" |
+        "when" | "where" | "which" | "while" | "will" | "with" | "without" | "work" | "would" => true,
+        _ => false,
+    }
+}
+
+priv fn add_term(mut scores: Map<str, Score>, label: str, weight: u32, explicit: bool) {
+    if label.len() < 2 || label.len() > 72 || filler(label) { return }
+    let key = canonical(label)
+    let prior = scores.lookup(key) ?? Score { weight: 0, explicit: false }
+    scores.insert(move key, Score { weight: std.num.min(40, prior.weight + weight), explicit: prior.explicit || explicit })
+}
+
+priv fn words(mut scores: Map<str, Score>, text: str, title: bool) {
+    let previous = ""
+    let word = ""
+    let input = std.text.lower(text)
+    input.push(" ")
+    for c in input.chars() {
+        if std.text.is_alphabetic(c) {
+            if word.len() <= 40 { word.push_char(c) }
+            continue
+        }
+        if !word.is_empty() {
+            if word.len() > 40 || filler(word) || (word.len() < 4 && canonical(word) == word) {
+                previous = ""
+            } else {
+                add_term(mut scores, word, if title { 7 } else { 1 }, false)
+                if !previous.is_empty() {
+                    add_term(mut scores, "$previous $word", if title { 11 } else { 2 }, false)
+                }
+                previous = word.clone()
+            }
+            word = ""
+        }
+        if !std.text.is_whitespace(c) && c != '-' && c != '_' { previous = "" }
+    }
+}
+
+priv fn profile(title: str, metadata: str, excerpt: str) -> Vec<Candidate> {
+    let scores = Map.new<str, Score>()
+    for line in std.text.lines_views(metadata) {
+        let name = std.text.lower(line.trim())
+        if name.len() > 72 || name.is_empty() || name.contains("://") || name.contains("@") { continue }
+        if !(for c in name.chars() { if std.text.is_alphabetic(c) { break true } } else { false }) { continue }
+        if std.text.words_views(name).len() <= 4 { add_term(mut scores, name, 20, true) }
+    }
+    words(mut scores, title, true)
+    words(mut scores, excerpt, false)
+    let best: Vec<Candidate> = []
+    for label in scores.keys_view() {
+        let .Some(score) = scores.lookup(label) else { continue }
+        if score.weight < 3 { continue }
+        best.insert_top_k(Candidate { label: label.clone(), score }, 16, { a, b =>
+            if a.score.explicit != b.score.explicit { a.score.explicit }
+            else if a.score.weight != b.score.weight { a.score.weight > b.score.weight }
+            else { a.label.cmp(b.label) == .Less }
+        })
+    }
+    best
+}
+
+/// Return a compact profile, never the whole text of a PDF. Inputs are bounded
+/// independently so a long abstract cannot crowd out a subject or title.
+@export("hgb_terms")
+pub fn terms(title: [u8], metadata: [u8], excerpt: [u8], mut names: [u8], mut spans: [Term]) -> u64 {
+    if title.len() > 2048 || metadata.len() > 4096 || excerpt.len() > 16384 { return 0 }
+    let best = try {
+        profile(std.text.from_utf8_slice(title)?, std.text.from_utf8_slice(metadata)?, std.text.from_utf8_slice(excerpt)?)
+    } catch {
+        std.Malformed { .. } => return 0,
+    }
+    let offset: u64 = 0
+    let count: u64 = 0
+    for term in best {
+        let length = term.label.len()
+        if count == spans.len() || length > names.len() - offset { break }
+        for i in 0..length { names[offset + i] = term.label.byte(i) }
+        spans[count] = Term {
+            offset: offset.to_u32(), length: length.to_u32(), weight: term.score.weight, explicit: term.score.explicit
+        }
+        offset += length
+        count += 1
+    }
+    count
+}
+
+/// Don't promote coincidences in one title, or boilerplate shared by nearly every paper.
+@export("hgb_topic_rank")
+pub fn topic_rank(total: u64, matches: u64, weight: u64, explicit: bool) -> u64 {
+    if matches == 0 || matches > total { return 0 }
+    if !explicit && (matches < 2 || (total >= 3 && matches.to_f64() > total.to_f64() * 0.85)) { return 0 }
+    weight.saturating_add(matches.saturating_mul(4))
+}

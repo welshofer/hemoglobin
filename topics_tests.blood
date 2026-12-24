@@ -1,0 +1,37 @@
+namespace hgb
+
+priv fn has_term(terms: Vec<Candidate>, label: str, explicit: bool) -> bool {
+    for item in terms { if item.label == label && item.score.explicit == explicit { return true } }
+    false
+}
+
+test "source subjects and repeated text add topics while incidental words do not" {
+    let terms = profile("Learning from Shadows", "cs.CV\n  Photography ", "The glacier. Glacier. This glacier and a meadow.")
+    assert has_term(terms, "computer vision", true)
+    assert has_term(terms, "photography", true)
+    assert has_term(terms, "glacier", false)
+    assert !has_term(terms, "meadow", false) && !has_term(terms, "from", false)
+    assert !has_term(terms, "learning shadows", false)
+}
+
+test "metadata aliases match title phrases and document frequency suppresses noise" {
+    let strong = profile("Machine Learning for Robots", "cs.LG\nstat.ML", "")
+    assert has_term(strong, "machine learning", true)
+    assert topic_rank(8, 1, 12, false) == 0
+    assert topic_rank(8, 1, 20, true) > 0
+    assert topic_rank(8, 2, 12, false) > 0
+    assert topic_rank(8, 7, 84, false) == 0
+    assert profile("2406.12345v1", "", "a short abstract").is_empty()
+}
+
+test "folder filters preserve the same PDF page and invalidate stale replies on a switch" {
+    let pending = open(Viewer {}, 8)
+    let document = jump(pending, 4, true)
+    let ready = finish(document, document.ticket, .Pdf, 199)
+    let read = jump(ready, 76, false)
+    let narrowed = filter_files(read, 2, 0, true)
+    assert narrowed.page == 76 && narrowed.ticket == read.ticket && narrowed.files == 2
+    let changed = filter_files(narrowed, 5, 3, false)
+    assert changed.file == 3 && changed.ticket != read.ticket && changed.kind == .Loading
+    assert finish(changed, read.ticket, .Pdf, 199) == changed
+}

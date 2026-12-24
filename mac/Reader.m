@@ -7,11 +7,16 @@ static NSError *Problem(NSString *reason) {
                            userInfo:@{NSLocalizedDescriptionKey: reason}];
 }
 
-// Finder and directory enumeration may spell the same path differently. Compare
-// normalized paths but preserve the original URL carrying the sandbox grant.
+// Only the parent still exists under the same name after a move. Standardizing
+// the vanished file itself leaves /var and /private/var paths unequal.
+NSString *HGBFileKey(NSURL *file) {
+    NSURL *parent = file.URLByDeletingLastPathComponent.URLByStandardizingPath;
+    return [parent.path stringByAppendingPathComponent:file.lastPathComponent] ?: file.path;
+}
+
 static BOOL FirstOccurrence(NSMutableSet<NSString *> *seen, NSURL *url) {
     if (!seen) return YES;
-    NSString *key = url.URLByStandardizingPath.path ?: url.path;
+    NSString *key = HGBFileKey(url);
     if ([seen containsObject:key]) return NO;
     [seen addObject:key];
     return YES;
@@ -19,7 +24,7 @@ static BOOL FirstOccurrence(NSMutableSet<NSString *> *seen, NSURL *url) {
 
 // Only expand directories the user actually selected. Opening one photo is not
 // permission to enumerate its siblings.
-static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSError **error) {
+static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSString **folder, NSError **error) {
     NSMutableArray<NSURL *> *files = [NSMutableArray array];
     NSMutableSet<NSString *> *seen = inputs.count > 1 ? [NSMutableSet set] : nil;
     NSMutableDictionary<NSString *, NSNumber *> *formats = [NSMutableDictionary dictionary];
@@ -34,6 +39,7 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSError **error) {
             if (FirstOccurrence(seen, url)) [files addObject:url];
             continue;
         }
+        *folder = inputs.count == 1 ? url.lastPathComponent : @"Selected folders";
         NSArray *entries = [NSFileManager.defaultManager contentsOfDirectoryAtURL:url
             includingPropertiesForKeys:@[NSURLIsRegularFileKey] options:NSDirectoryEnumerationSkipsHiddenFiles error:error];
         if (!entries) return nil;
@@ -215,12 +221,13 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSError **error) {
     return self;
 }
 
-- (void)collect:(NSArray<NSURL *> *)urls completion:(void (^)(NSArray<NSURL *> *, NSError *))completion {
+- (void)collect:(NSArray<NSURL *> *)urls completion:(void (^)(NSArray<NSURL *> *, NSString *, NSError *))completion {
     [_display addOperationWithBlock:^{
         @autoreleasepool {
             NSError *error = nil;
-            NSArray *files = Collect(urls, &error);
-            dispatch_async(dispatch_get_main_queue(), ^{ completion(files, error); });
+            NSString *folder = nil;
+            NSArray *files = Collect(urls, &folder, &error);
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(files, folder, error); });
         }
     }];
 }
@@ -231,9 +238,10 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSError **error) {
 
 // Only the serial thumbnail queue touches this document. PDFView retains a
 // different instance on the main thread, so browsing never races its renderer.
-- (PDFPage *)page:(NSUInteger)index inBook:(NSURL *)url {
+- (BOOL)render:(HGBAsset *)asset page:(NSUInteger)index inBook:(NSURL *)url target:(HGBTarget)target error:(NSError **)error {
     if (![_book.documentURL isEqual:url]) _book = [[PDFDocument alloc] initWithURL:url];
-    return index < _book.pageCount ? [_book pageAtIndex:index] : nil;
+    PDFPage *page = index < _book.pageCount ? [_book pageAtIndex:index] : nil;
+    return [asset renderPage:page target:target error:error];
 }
 
 - (NSOperation *)read:(NSURL *)url page:(NSUInteger)page target:(HGBTarget)target mode:(HGBRead)mode
@@ -256,7 +264,7 @@ static NSArray<NSURL *> *Collect(NSArray<NSURL *> *inputs, NSError **error) {
             if (mode == HGBPage) {
                 if (!asset && !operation.cancelled) {
                     asset = [HGBAsset new];
-                    if (![asset renderPage:[weakSelf page:page inBook:url] target:target error:&error]) asset = nil;
+                    if (![weakSelf render:asset page:page inBook:url target:target error:&error]) asset = nil;
                 }
             } else {
                 NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:&error];

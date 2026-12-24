@@ -11,5 +11,6 @@
 - (instancetype)initWithFrame:(NSRect)frame mode:(hgb_Mode)mode position:(hgb_Position)position
                         files:(NSArray<NSURL *> *)files book:(NSURL *)book;
 - (void)selectIndex:(NSUInteger)index;
+- (void)updateFiles:(NSArray<NSURL *> *)files book:(NSURL *)book;
 - (void)zoomTo:(double)zoom;
 @end

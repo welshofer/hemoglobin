@@ -1,8 +1,12 @@
 #import "App.h"
+#import "RenameReview.h"
 #import <ImageIO/ImageIO.h>
 #import <QuartzCore/QuartzCore.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <libproc.h>
+#import <mach/mach_time.h>
+#import <sys/stat.h>
 
 static void Check(BOOL passed, NSString *reason) {
     if (!passed) [NSException raise:@"HemoglobinCheck" format:@"%@", reason];
@@ -154,7 +158,7 @@ static BOOL HasLandscape(NSBitmapImageRep *rep) {
     return NO;
 }
 
-static void Snapshot(HGBWindow *controller, NSURL *destination, BOOL landscape) {
+static void Snapshot(NSWindowController *controller, NSURL *destination, BOOL landscape) {
     SCContentFilter *filter = WindowFilter(controller.window);
     NSSize size = [controller.window convertRectToBacking:controller.window.frame].size;
     NSBitmapImageRep *rep = Capture(filter, size);
@@ -198,6 +202,133 @@ static void Choose(HGBWindow *window, NSString *name) {
     Check([NSApp sendAction:item.action to:window from:item], [@"Unhandled command: " stringByAppendingString:name]);
 }
 
+static NSToolbarItemGroup *LayoutButtons(HGBWindow *window) {
+    NSArray<NSToolbarItem *> *items = window.window.toolbar.visibleItems;
+    NSUInteger navigator = [[items valueForKey:@"itemIdentifier"] indexOfObject:@"Navigate"];
+    Check(navigator != NSNotFound && navigator > 0,
+          [NSString stringWithFormat:@"Missing navigator at %.0f pt: %@", NSWidth(window.window.frame),
+           [items valueForKey:@"itemIdentifier"]]);
+    NSToolbarItemGroup *group = (NSToolbarItemGroup *)items[navigator - 1];
+    Check([group isKindOfClass:NSToolbarItemGroup.class], @"Layout group must sit immediately before navigation");
+    Check(group.enabled && group.subitems.count == 4 && group.selectionMode == NSToolbarItemGroupSelectionModeSelectOne &&
+          group.controlRepresentation == NSToolbarItemGroupControlRepresentationExpanded,
+          @"Expected four direct, mutually exclusive toolbar layouts");
+    return group;
+}
+
+// Measure the symbol silhouette, independent of the user's accent color.
+static CGFloat SymbolCoverage(NSImage *image) {
+    NSBitmapImageRep *bitmap = [NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
+    Check(bitmap.pixelsWide > 0 && bitmap.pixelsHigh > 0, @"Layout symbol did not render");
+    CGFloat ink = 0;
+    for (NSInteger y = 0; y < bitmap.pixelsHigh; y++)
+        for (NSInteger x = 0; x < bitmap.pixelsWide; x++)
+            ink += [bitmap colorAtX:x y:y].alphaComponent;
+    return ink / (bitmap.pixelsWide * bitmap.pixelsHigh);
+}
+
+static void CheckLayout(HGBWindow *window, NSInteger selected) {
+    NSToolbarItemGroup *buttons = LayoutButtons(window);
+    NSArray *labels = @[@"Single", @"Continuous", @"Two Up", @"Contact Sheet"];
+    CGFloat active = SymbolCoverage(buttons.subitems[selected].image);
+    for (NSInteger i = 0; i < 4; i++) {
+        Check([buttons isSelectedAtIndex:i] == (i == selected), @"Layout selection is out of sync");
+        Check([buttons.subitems[i].image.accessibilityDescription isEqual:labels[i]], @"Each layout needs a named icon");
+        if (i != selected) Check(active > SymbolCoverage(buttons.subitems[i].image) * 1.3,
+                                 @"The selected layout needs a distinct filled icon, not just a tint");
+    }
+}
+
+static void ClickLayout(HGBWindow *window, NSInteger segment) {
+    NSToolbarItemGroup *buttons = LayoutButtons(window);
+    Check(buttons.subitems[segment].enabled, @"Unavailable toolbar layout");
+    buttons.selectedIndex = segment;
+    Check([NSApp sendAction:buttons.action to:buttons.target from:buttons], @"Layout action was not handled");
+    CheckLayout(window, segment);
+}
+
+static NSToolbarItem *Tool(HGBWindow *window, NSString *identifier) {
+    for (NSToolbarItem *item in window.window.toolbar.visibleItems) {
+        if ([item.itemIdentifier isEqual:identifier]) return item;
+        if ([item isKindOfClass:NSToolbarItemGroup.class]) {
+            for (NSToolbarItem *button in ((NSToolbarItemGroup *)item).subitems)
+                if (button.visible && [button.itemIdentifier isEqual:identifier]) return button;
+        }
+    }
+    Check(NO, [@"Missing visible toolbar item: " stringByAppendingString:identifier]);
+    return nil;
+}
+
+static void InvokeTool(HGBWindow *window, NSString *identifier) {
+    NSToolbarItem *item = Tool(window, identifier);
+    Check(item.enabled && [NSApp sendAction:item.action to:item.target from:item],
+          [@"Disabled or unhandled toolbar item: " stringByAppendingString:identifier]);
+}
+
+static void CheckToolbar(HGBWindow *window) {
+    NSTextField *field = (NSTextField *)Tool(window, @"Position").view;
+    Check([field isKindOfClass:NSTextField.class] && field.editable, @"Page number isn't editable");
+    Check(!Tool(window, @"Previous").enabled && Tool(window, @"Next").enabled, @"Wrong first-page actions");
+    InvokeTool(window, @"Next");
+    Check(window.viewer.page == 1 && Tool(window, @"Previous").enabled, @"Next did not update navigation");
+    [window goToNumber:nil];
+    NSTextView *editor = (NSTextView *)field.currentEditor;
+    Check(editor && [editor.string isEqualToString:@"2"], @"Command-L should select just the current page number");
+    Check(![(id<NSMenuItemValidation>)window validateMenuItem:Command(hgb_Step_Previous)],
+          @"Arrow keys navigated the document during a page edit");
+    [editor insertText:@"1000" replacementRange:editor.selectedRange];
+    [editor insertNewline:nil];
+    WaitFor(^BOOL{ return window.viewer.page == 999; }, @"inline page jump");
+    Check(!field.currentEditor && !Tool(window, @"Next").enabled && Tool(window, @"Previous").enabled,
+          @"Page entry did not restore navigation at the end of the document");
+    [window goToNumber:nil];
+    editor = (NSTextView *)field.currentEditor;
+    [editor insertText:@"42" replacementRange:editor.selectedRange];
+    [editor doCommandBySelector:@selector(cancelOperation:)];
+    Check(!field.currentEditor && window.viewer.page == 999, @"Cancelling a page edit moved the reader");
+    [window goToNumber:nil];
+    editor = (NSTextView *)field.currentEditor;
+    [editor insertText:@"75" replacementRange:editor.selectedRange];
+    [window.window makeFirstResponder:window.pdfView];
+    Check([field.objectValue integerValue] == (NSInteger)window.viewer.page + 1,
+          @"Leaving the page field displayed a page other than the one being read");
+    for (NSString *invalid in @[@"0", @"1.5", @"1001", @"3 pages", @"-5"]) {
+        Check(![field.formatter getObjectValue:NULL forString:invalid errorDescription:nil], @"Invalid page accepted");
+    }
+    window.window.toolbar.visible = NO;
+    [window goToNumber:nil];
+    WaitFor(^BOOL{ return [window.window.attachedSheet.firstResponder isKindOfClass:NSTextView.class]; },
+            @"page entry with a hidden toolbar");
+    editor = (NSTextView *)window.window.attachedSheet.firstResponder;
+    [editor selectAll:nil];
+    [editor insertText:@"5" replacementRange:editor.selectedRange];
+    [editor insertNewline:nil];
+    WaitFor(^BOOL{ return !window.window.attachedSheet && window.viewer.page == 4; }, @"Return in Go to Page");
+    window.window.toolbar.visible = YES;
+    [window navigate:Command(hgb_Step_First)];
+    NSMenuToolbarItem *scale = (NSMenuToolbarItem *)Tool(window, @"Zoom");
+    Check([scale isKindOfClass:NSMenuToolbarItem.class] && scale.enabled && scale.showsIndicator &&
+          [scale.title containsString:@"Fit"], @"Automatic zoom is not labeled");
+    [window.window layoutIfNeeded];
+    CGFloat beforeZoom = NSMinX([field convertRect:field.bounds toView:nil]);
+    InvokeTool(window, @"ZoomIn");
+    [window.window layoutIfNeeded];
+    Check(!window.pdfView.autoScales && ![scale.title containsString:@"Fit"], @"Manual zoom reported as fit");
+    CGFloat afterZoom = NSMinX([field convertRect:field.bounds toView:nil]);
+    Check(fabs(afterZoom - beforeZoom) < 3,
+          [NSString stringWithFormat:@"Zoom moved toolbar targets from %.1f to %.1f", beforeZoom, afterZoom]);
+    InvokeTool(window, @"ZoomOut");
+    NSMenuItem *preset = [scale.menu itemWithTitle:@"125%"];
+    Check([NSApp sendAction:preset.action to:preset.target from:preset] &&
+          fabs(window.pdfView.scaleFactor - 1.25) < 0.001, @"Zoom preset did not resize the PDF");
+    NSMenuItem *fit = [scale.menu itemWithTitle:@"Zoom to Fit"];
+    Check([NSApp sendAction:fit.action to:fit.target from:fit] && window.pdfView.autoScales &&
+          [scale.title containsString:@"Fit"], @"The zoom menu could not return to fit");
+    Check([(id<NSMenuItemValidation>)window validateMenuItem:fit] && fit.state == NSControlStateValueOn &&
+          [(id<NSMenuItemValidation>)window validateMenuItem:preset] && preset.state == NSControlStateValueOff,
+          @"Fixed and automatic zoom were both selected");
+}
+
 static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     NSMenu *view = [NSApp.mainMenu itemWithTitle:@"View"].submenu;
     NSDictionary *bindings = @{@"Single Page": @"2", @"Two Pages": @"3", @"Continuous Scroll": @"1",
@@ -209,16 +340,21 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
         Check([item.keyEquivalent isEqual:bindings[name]] && item.keyEquivalentModifierMask == expected,
               [@"Unexpected shortcut: " stringByAppendingString:name]);
     }
-    Choose(pdf, @"Single Page");
+    CheckLayout(pdf, 1);
+    CheckToolbar(pdf);
+    ClickLayout(pdf, 0);
     Check(pdf.pdfView.displayMode == kPDFDisplaySinglePage && pdf.pdfView.autoScales, @"Single page must fit");
     if (snapshots) Snapshot(pdf, [dir URLByAppendingPathComponent:@"Single.png"], YES);
     [pdf navigate:Command(hgb_Step_Next)];
-    Choose(pdf, @"Two Pages");
+    ClickLayout(pdf, 2);
     Check(pdf.pdfView.displayMode == kPDFDisplayTwoUp && !pdf.pdfView.displaysAsBook, @"Two pages must start with 1 and 2");
+    Check([[(NSTextField *)Tool(pdf, @"Position").view stringValue] isEqual:@"1–2 of 1000"],
+          @"The page field didn't reflect the current spread");
     WaitFor(^BOOL{ return pdf.pdfView.visiblePages.count == 2; }, @"second page of the first pair");
     if (snapshots) Snapshot(pdf, [dir URLByAppendingPathComponent:@"Two.png"], YES);
     Check(pdf.viewer.page == 1, @"Switching to a spread lost its right-hand page");
     Choose(pdf, @"Single Page");
+    CheckLayout(pdf, 0);
     Check(pdf.pdfView.currentPage == [pdf.pdfView.document pageAtIndex:1], @"Single page lost its location");
     Choose(pdf, @"Two Pages");
     [pdf navigate:Command(hgb_Step_Next)];
@@ -226,11 +362,12 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     [pdf navigate:Command(hgb_Step_Previous)];
     Check(pdf.viewer.page == 0, @"Previous did not return to the first spread");
     Choose(pdf, @"Actual Size");
-    Choose(pdf, @"Continuous Scroll");
+    ClickLayout(pdf, 1);
     Check(pdf.pdfView.displayMode == kPDFDisplaySinglePageContinuous && pdf.pdfView.scaleFactor == 1 &&
           !pdf.pdfView.autoScales, @"Manual zoom was lost when switching modes");
     Choose(pdf, @"Zoom to Fit");
-    Choose(pdf, @"Contact Sheet");
+    ClickLayout(pdf, 3);
+    ClickLayout(pdf, 3);
     Check(pdf.board.position.count == 1000 && pdf.pdfView.hidden, @"Sheet did not use the PDF page count");
     Snapshot(pdf, snapshots ? [dir URLByAppendingPathComponent:@"Contact.png"] : nil, YES);
     NSUInteger visible = pdf.board.documentView.subviews.count;
@@ -250,11 +387,13 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     Check(pdf.board.fitting, @"Contact sheet did not restore auto-fit");
     [pdf.board selectIndex:7];
     pdf.board.finish(NO);
+    CheckLayout(pdf, 1);
     Check(!pdf.board && pdf.viewer.page == 7 && pdf.pdfView.autoScales &&
           pdf.pdfView.displayMode == kPDFDisplaySinglePageContinuous, @"Returning from a contact sheet changed the view or page");
     Choose(pdf, @"Contact Sheet");
     [pdf.board selectIndex:42];
     pdf.board.finish(YES);
+    CheckLayout(pdf, 1);
     Check(pdf.viewer.page == 7 && !pdf.board, @"Escape did not restore the original selection");
     Choose(pdf, @"Single Page");
     PDFPage *page = [pdf.pdfView.document pageAtIndex:7];
@@ -264,6 +403,26 @@ static void CheckPDFModes(HGBWindow *pdf, NSURL *dir, BOOL snapshots) {
     Check(pdf.pdfView.scaleFactor > fit, @"Zoom to Selection did not enlarge the selected text");
     Choose(pdf, @"Continuous Scroll");
     Choose(pdf, @"Zoom to Fit");
+    NSRect original = pdf.window.frame;
+    for (NSNumber *width in @[@900, @810, @(pdf.window.minSize.width)]) {
+        NSRect frame = pdf.window.frame;
+        frame.size.width = width.doubleValue;
+        [pdf.window setFrame:frame display:YES];
+        [pdf.window layoutIfNeeded];
+        CheckLayout(pdf, 1);
+        Check(Tool(pdf, @"Position").view.window == pdf.window && Tool(pdf, @"Next").enabled,
+              @"The compact toolbar lost part of the page navigator");
+        Check(Tool(pdf, @"Zoom").enabled && Tool(pdf, @"ZoomOut").enabled && Tool(pdf, @"ZoomIn").enabled,
+              @"The compact toolbar lost a zoom control");
+    }
+    if (snapshots) {
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.25]];
+        Snapshot(pdf, [dir URLByAppendingPathComponent:@"Compact.png"], NO);
+    }
+    NSRect frame = pdf.window.frame;
+    frame.size.width = NSWidth(original);
+    [pdf.window setFrame:frame display:YES];
+    Check(NSHeight(pdf.window.frame) == NSHeight(original), @"Changing the toolbar layout grew the window");
 }
 
 static void CheckFileModes(HGBWindow *gallery) {
@@ -298,21 +457,405 @@ static HGBWindow *Open(NSArray<NSURL *> *urls, hgb_Kind expected) {
     return window;
 }
 
-// This signal is intentionally limited to window creation. Preview doesn't expose
-// its first paint. Don't take screenshots of it or treat this as a decode time.
-static BOOL WindowShown(pid_t pid) {
+static NSURL *Paper(NSURL *folder, NSString *name, NSString *metadata, NSArray<NSString *> *heading) {
+    NSURL *url = [folder URLByAppendingPathComponent:name];
+    NSDictionary *info = @{(__bridge id)kCGPDFContextTitle: metadata};
+    CGRect page = CGRectMake(0, 0, 612, 792);
+    CGContextRef ctx = CGPDFContextCreateWithURL((__bridge CFURLRef)url, &page, (__bridge CFDictionaryRef)info);
+    Check(ctx != NULL, @"Cannot create paper fixture");
+    CGPDFContextBeginPage(ctx, NULL);
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
+    if (heading.count) {
+        NSDictionary *small = @{NSFontAttributeName: [NSFont fontWithName:@"Helvetica" size:10]};
+        NSDictionary *title = @{NSFontAttributeName: [NSFont fontWithName:@"Helvetica-Bold" size:20]};
+        [@"arXiv:2406.12345v2 [cs.CV]" drawAtPoint:NSMakePoint(54, 750) withAttributes:small];
+        CGFloat y = 691;
+        for (NSString *line in heading) {
+            [line drawAtPoint:NSMakePoint(54, y) withAttributes:title];
+            y -= 24;
+        }
+        [@"Example Author" drawAtPoint:NSMakePoint(54, y - 32) withAttributes:small];
+        [@"Abstract" drawAtPoint:NSMakePoint(54, y - 58) withAttributes:small];
+        [@"An unrelated section" drawAtPoint:NSMakePoint(54, 170) withAttributes:title];
+    }
+    [NSGraphicsContext restoreGraphicsState];
+    CGPDFContextEndPage(ctx);
+    CGPDFContextClose(ctx);
+    CGContextRelease(ctx);
+    return url;
+}
+
+static NSString *RunCLI(NSArray<NSString *> *arguments, int expected) {
+    NSTask *process = [NSTask new];
+    process.executableURL = [NSURL fileURLWithPath:@"target/Hemoglobin.app/Contents/MacOS/hgb"];
+    process.arguments = arguments;
+    NSPipe *pipe = [NSPipe pipe];
+    process.standardOutput = pipe;
+    process.standardError = pipe;
+    NSError *problem = nil;
+    Check([process launchAndReturnError:&problem], problem.localizedDescription);
+    NSData *data = [pipe.fileHandleForReading readDataToEndOfFile];
+    [process waitUntilExit];
+    NSString *report = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    Check(process.terminationReason == NSTaskTerminationReasonExit && process.terminationStatus == expected,
+          [NSString stringWithFormat:@"hgb %@: %@", arguments, report]);
+    return report;
+}
+
+static NSButton *Button(NSView *view, NSString *title) {
+    if ([view isKindOfClass:NSButton.class] && [[(NSButton *)view title] isEqualToString:title]) return (NSButton *)view;
+    for (NSView *child in view.subviews) {
+        NSButton *found = Button(child, title);
+        if (found) return found;
+    }
+    return nil;
+}
+
+static void CheckRenames(NSURL *dir, BOOL snapshots) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSURL *folder = [dir URLByAppendingPathComponent:@"Research Papers" isDirectory:YES];
+    NSURL *nested = [folder URLByAppendingPathComponent:@"Subfolder" isDirectory:YES];
+    Check([fm createDirectoryAtURL:nested withIntermediateDirectories:YES attributes:nil error:nil], @"Cannot make paper folder");
+    NSURL *sub = Paper(nested, @"2402.01001.pdf", @"Nested Paper", @[]);
+    NSURL *hidden = Paper(folder, @".2402.01002.pdf", @"Hidden Paper", @[]);
+    NSURL *first = Paper(folder, @"2406.12345v2.pdf", @"Untitled", @[@"Light and Terrain:", @"A Field Guide"]);
+    NSURL *second = Paper(folder, @"1706.03762v5.PDF", @"The Geometry of Light", @[@"Different Heading"]);
+    NSURL *other = Paper(folder, @"a1b2c3.pdf", @"Sensing the Atmosphere", @[]);
+    NSURL *blank = Paper(folder, @"2401.00223.pdf", @"main.tex", @[]);
+    NSURL *copy1 = Paper(folder, @"draft.pdf", @"Repeated Name", @[]);
+    NSURL *copy2 = Paper(folder, @"duplicate.pdf", @"Repeated Name", @[]);
+    NSURL *occupied = Paper(folder, @"Keep This File.pdf", @"Keep This File", @[]);
+    NSURL *conflict = Paper(folder, @"old.pdf", @"Keep This File", @[]);
+    NSURL *symlink = [folder URLByAppendingPathComponent:@"2401.22222.pdf"];
+    // Blood refuses symlinks anywhere in a workspace, including retained --samples.
+    if (!snapshots) Check([fm createSymbolicLinkAtURL:symlink withDestinationURL:sub error:nil], @"Cannot create fixture link");
+    NSData *bytes = [NSData dataWithContentsOfURL:first];
+    NSString *filename = @"Light and Terrain - A Field Guide [arXiv 2406.12345v2].pdf";
+    NSURL *to = [folder URLByAppendingPathComponent:filename];
+    NSString *preview = RunCLI(@[@"rename-pdfs", folder.path], 0);
+    Check([preview containsString:filename] && [preview containsString:@"The Geometry of Light [arXiv 1706.03762v5].pdf"] &&
+          [preview containsString:@"Same name proposed twice"] && [preview containsString:@"Name already in use"] &&
+          [preview containsString:@"No reliable title"] && ![preview containsString:@"Nested Paper"] &&
+          ![preview containsString:@"Hidden Paper"], [@"Unexpected rename preview: " stringByAppendingString:preview]);
+    Check([fm fileExistsAtPath:first.path] && ![fm fileExistsAtPath:to.path], @"Dry run modified a file");
+    RunCLI(@[@"rename-pdfs", @"--apply"], 2);
+    RunCLI(@[@"rename-pdfs", @"--apply", folder.path, nested.path], 2);
+    RunCLI(@[@"rename-pdfs", @"--apply", first.path], 1);
+
+    HGBWindow *reading = Open(@[first], hgb_Kind_Pdf);
+    HGBRenameReview *review = [[HGBRenameReview alloc] initWithFolder:folder];
+    __block NSUInteger moves = 0;
+    review.onMove = ^(NSDictionary<NSString *,NSURL *> *urls) {
+        [reading updateFileNames:urls];
+        moves += urls.count;
+    };
+    [review showWindow:nil];
+    WaitFor(^BOOL{ return review.batch != nil; }, @"reviewing paper names");
+    NSView *view = review.window.contentView;
+    Check(Button(view, @"Rename 2 PDFs").enabled, @"Only eligible arXiv downloads should start checked");
+    [Button(view, @"None") performClick:nil];
+    Check(!Button(view, @"Rename 0 PDFs").enabled, @"No selection should disable apply");
+    [Button(view, @"Select All") performClick:nil];
+    Check(Button(view, @"Rename 3 PDFs").enabled, @"Non-arXiv candidates were not offered");
+    [Button(view, @"arXiv Only") performClick:nil];
+    if (snapshots) {
+        review.window.subtitle = folder.lastPathComponent;
+        Snapshot(review, [dir URLByAppendingPathComponent:@"Rename.png"], NO);
+    }
+    [Button(view, @"Rename 2 PDFs") performClick:nil];
+    WaitFor(^BOOL{ return moves == 2; }, @"applying reviewed names");
+    Check([bytes isEqualToData:[NSData dataWithContentsOfURL:to]], @"The PDF contents changed");
+    Check([reading.window.title isEqualToString:filename],
+          [NSString stringWithFormat:@"Expected %@ in viewer, got %@ (%@)", filename, reading.window.title, reading.window.representedURL]);
+    [Button(view, @"Undo Renames") performClick:nil];
+    WaitFor(^BOOL{ return moves == 4; }, @"undoing reviewed names");
+    Check([reading.window.title isEqualToString:first.lastPathComponent] && [fm fileExistsAtPath:first.path],
+          @"Undo did not restore the name in the window and on disk");
+    [review close];
+    [reading close];
+    NSString *result = RunCLI(@[@"rename-pdfs", @"--arxiv-only", @"--apply", folder.path], 0);
+    Check([result containsString:@"2 renamed"] && ![fm fileExistsAtPath:first.path] && ![fm fileExistsAtPath:second.path] &&
+          [bytes isEqualToData:[NSData dataWithContentsOfURL:to]], result);
+    Check([RunCLI(@[@"rename-pdfs", folder.path], 0) containsString:@"1 proposed"], @"Generated names were not stable");
+    if (!snapshots) Check([fm destinationOfSymbolicLinkAtPath:symlink.path error:nil] != nil, @"Symlink moved");
+    for (NSURL *kept in @[hidden, sub, other, copy1, copy2, blank, occupied, conflict])
+        Check([fm fileExistsAtPath:kept.path], @"An unrelated file moved");
+
+    NSURL *changed = Paper(nested, @"changed.pdf", @"Earlier Title", @[]);
+    NSURL *blocked = Paper(nested, @"blocked.pdf", @"Late Conflict", @[]);
+    NSError *error = nil;
+    HGBPaperBatch *batch = [HGBPaperBatch scan:nested arxivOnly:NO namer:hgb_paper_name progress:nil error:&error];
+    Check(batch && batch.papers.count == 3, @"Cannot scan conflict fixtures");
+    for (HGBRenameItem *paper in batch.papers) if ([paper.original.lastPathComponent isEqual:sub.lastPathComponent]) paper.selected = NO;
+    NSURL *late = [nested URLByAppendingPathComponent:@"Late Conflict.pdf"];
+    NSData *replacement = [@"New contents" dataUsingEncoding:NSUTF8StringEncoding];
+    Check([replacement writeToURL:changed atomically:YES] && [replacement writeToURL:late atomically:YES], @"Cannot change fixtures");
+    [batch applySelected];
+    Check([replacement isEqualToData:[NSData dataWithContentsOfURL:late]] && [fm fileExistsAtPath:blocked.path] &&
+          [replacement isEqualToData:[NSData dataWithContentsOfURL:changed]] && [fm fileExistsAtPath:sub.path],
+          @"Stale file, unselected entry, or destination changed during review");
+    for (HGBRenameItem *paper in batch.papers) if (![paper.original.lastPathComponent isEqual:sub.lastPathComponent])
+        Check(paper.state == HGBNameFailed, @"A stale or conflicting rename did not report a failure");
+
+    NSURL *oldID = Paper(nested, @"hep-th_9901001v3.pdf", @"Time and Space", @[]);
+    NSURL *invoice = Paper(nested, @"invoice-0012345.pdf", @"Payment Summary", @[]);
+    HGBPaperBatch *traditional = [HGBPaperBatch scan:nested arxivOnly:YES namer:hgb_paper_name progress:nil error:&error];
+    Check(traditional.papers.count == 2, @"The arXiv-only filter matched an unrelated number");
+    [traditional applySelected];
+    NSURL *book = [nested URLByAppendingPathComponent:@"Time and Space [arXiv hep-th-9901001v3].pdf"];
+    Check([fm fileExistsAtPath:book.path] && [fm fileExistsAtPath:invoice.path] && ![fm fileExistsAtPath:oldID.path],
+          @"Legacy arXiv ID was lost or a non-paper was renamed");
+    Check([replacement writeToURL:oldID atomically:YES], @"Could not occupy the old name");
+    [traditional undoRenames];
+    Check([fm fileExistsAtPath:book.path] && [replacement isEqualToData:[NSData dataWithContentsOfURL:oldID]] &&
+          [fm fileExistsAtPath:sub.path], @"Undo replaced a file or failed to restore an independent name");
+}
+
+static void FieldGuide(NSURL *url, NSString *title, NSString *subject, NSUInteger edition) {
+    CGRect box = CGRectMake(0, 0, 612, 792);
+    NSDictionary *info = @{(__bridge id)kCGPDFContextTitle: title, (__bridge id)kCGPDFContextSubject: subject};
+    CGContextRef ctx = CGPDFContextCreateWithURL((__bridge CFURLRef)url, &box, (__bridge CFDictionaryRef)info);
+    Check(ctx != NULL, @"Cannot write folder fixture");
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
+    NSColor *ink = [NSColor colorWithCalibratedWhite:0.12 alpha:1];
+    NSDictionary *caption = @{NSFontAttributeName: [NSFont fontWithName:@"Menlo" size:12], NSForegroundColorAttributeName:ink};
+    NSDictionary *heading = @{NSFontAttributeName: [NSFont fontWithName:@"HelveticaNeue-Bold" size:40], NSForegroundColorAttributeName:ink};
+    for (NSUInteger page = 1; page <= edition + 3; ++page) {
+        CGPDFContextBeginPage(ctx, NULL);
+        CGContextSetRGBFillColor(ctx, 0.99, 0.98, 0.95, 1);
+        CGContextFillRect(ctx, box);
+        [[NSString stringWithFormat:@"F I E L D   N O T E S     /     %02lu", edition]
+            drawAtPoint:NSMakePoint(46, 722) withAttributes:caption];
+        [title drawAtPoint:NSMakePoint(44, 630) withAttributes:heading];
+        CGRect art = CGRectMake(46, 224, 520, 355);
+        if (edition == 1) {
+            Landscape(ctx, art);
+        } else {
+            CGContextSaveGState(ctx);
+            CGContextClipToRect(ctx, art);
+            NSColor *shade = [NSColor colorWithCalibratedHue:fmod(edition * 0.367, 1.0) saturation:0.56 brightness:0.68 alpha:1];
+            CGContextSetFillColorWithColor(ctx, shade.CGColor);
+            CGContextFillRect(ctx, art);
+            CGContextSetRGBStrokeColor(ctx, 1, 1, 0.93, 0.74);
+            CGContextSetLineWidth(ctx, 2);
+            for (NSUInteger i = 0; i < 32; i++) {
+                double r = 18 + 11 * i;
+                CGContextStrokeEllipseInRect(ctx, CGRectMake(120 + (edition * 61) % 320 - r, 250 + (edition * 33) % 240 - r,
+                                                              2 * r, 1.5 * r + i * 3));
+            }
+            CGContextRestoreGState(ctx);
+        }
+        [subject.uppercaseString drawAtPoint:NSMakePoint(46, 72) withAttributes:caption];
+        [[NSString stringWithFormat:@"%02lu", page] drawAtPoint:NSMakePoint(540, 72) withAttributes:caption];
+        CGPDFContextEndPage(ctx);
+    }
+    [NSGraphicsContext restoreGraphicsState];
+    CGPDFContextClose(ctx);
+    CGContextRelease(ctx);
+}
+
+static void SelectCategory(HGBFolderBrowser *browser, NSString *name) {
+    NSTableView *table = browser.categories;
+    for (NSInteger i = 0; i < table.numberOfRows; i++) {
+        NSTableCellView *row = [table viewAtColumn:0 row:i makeIfNecessary:YES];
+        if ([row isKindOfClass:NSTableCellView.class] && [row.textField.stringValue isEqualToString:name]) {
+            [table selectRowIndexes:[NSIndexSet indexSetWithIndex:i] byExtendingSelection:NO];
+            return;
+        }
+    }
+    Check(NO, [@"Missing category: " stringByAppendingString:name]);
+}
+
+static void ClickDocument(HGBFolderBrowser *browser, NSUInteger index) {
+    NSIndexPath *path = [NSIndexPath indexPathForItem:index inSection:0];
+    NSCollectionView *view = browser.documents;
+    [view.window layoutIfNeeded];
+    [view layoutSubtreeIfNeeded];
+    NSCollectionViewItem *item = [view itemAtIndexPath:path];
+    Check(item != nil, @"Expected a visible document");
+    NSPoint center = NSMakePoint(NSMidX(item.view.bounds), NSMidY(item.view.bounds));
+    NSPoint point = [item.view convertPoint:center toView:nil];
+    NSEvent * (^click)(NSEventType) = ^(NSEventType type) {
+        return [NSEvent mouseEventWithType:type location:point modifierFlags:0
+            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:view.window.windowNumber
+            context:nil eventNumber:1 clickCount:1 pressure:1];
+    };
+    // The test app is an inactive accessory. Start at the hit view so the window
+    // doesn't consume the click to activate the test app over the user's app.
+    NSView *hit = [view.window.contentView hitTest:point];
+    [hit mouseDown:click(NSEventTypeLeftMouseDown)];
+    [hit mouseUp:click(NSEventTypeLeftMouseUp)];
+    Check([view.selectionIndexPaths containsObject:path],
+          [NSString stringWithFormat:@"Click failed at %@; target=%@ key=%d selected=%@",
+              NSStringFromPoint(point), [view.window.contentView hitTest:point], view.window.isKeyWindow, view.selectionIndexPaths]);
+}
+
+static void CheckBrowser(NSURL *dir, BOOL snapshots) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSURL *folder = [dir URLByAppendingPathComponent:@"Field Library" isDirectory:YES];
+    Check([fm createDirectoryAtURL:folder withIntermediateDirectories:NO attributes:nil error:nil], @"Cannot make library");
+    NSArray *titles = @[@"Light and Terrain", @"The Tidal Cycle", @"Lenses in Winter", @"A Forest at Dawn",
+                        @"Glacier Survey", @"Glacier Retreat", @"The Open Sea", @"Soil and Roots", @"Distant Horizons"];
+    NSArray *subjects = @[@"Photography", @"Oceanography", @"Photography", @"Ecology", @"", @"",
+                          @"Oceanography", @"Ecology", @""];
+    for (NSUInteger i = 0; i < titles.count; i++) {
+        NSString *name = [NSString stringWithFormat:@"%02lu - %@.pdf", i + 1, titles[i]];
+        if (i == 8) name = @"2410.01234v2.pdf";
+        FieldGuide([folder URLByAppendingPathComponent:name], titles[i], subjects[i], i + 1);
+    }
+    Image([folder URLByAppendingPathComponent:@"000.png"], UTTypePNG, 600, 400, 1);
+    Paper(folder, @".hidden.pdf", @"Hidden", @[]);
+    HGBWindow *reader = Open(@[folder], hgb_Kind_Pdf);
+    HGBFolderBrowser *browser = reader.browser;
+    Check(browser.splitView.arrangedSubviews.count == 3 && browser.files.count == titles.count &&
+          [browser.documents numberOfItemsInSection:0] == (NSInteger)titles.count, @"Folder did not open in three panes with All PDFs");
+    Check([[(NSTextField *)Tool(reader, @"Position").view stringValue] isEqual:@"1 of 4"],
+          @"A folder's file count was shown instead of the PDF page count");
+    Check([reader.pdfView isDescendantOf:browser.splitView.arrangedSubviews[2]] &&
+          [browser.documents isDescendantOf:browser.splitView.arrangedSubviews[1]] &&
+          [browser.categories isDescendantOf:browser.splitView.arrangedSubviews[0]], @"Pane order or PDF canvas is wrong");
+    WaitFor(^BOOL{ return !browser.indexing; }, @"building automatic topics");
+    Check([[reader.pdfView.document pageAtIndex:0].string containsString:titles[0]], @"The first PDF was not displayed");
+    WaitFor(^BOOL{ return browser.documents.visibleItems.count > 1; }, @"visible cover grid");
+    if (snapshots) {
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.25]];
+        Snapshot(reader, [dir URLByAppendingPathComponent:@"Folder.png"], YES);
+    }
+    [reader navigate:Command(hgb_Step_Next)];
+    [reader actualSize:nil];
+    uint64_t ticket = reader.viewer.ticket;
+    SelectCategory(browser, @"Photography");
+    Check(browser.files.count == 2 && reader.viewer.files == 2 && reader.viewer.ticket == ticket &&
+          reader.viewer.page == 1 && !reader.pdfView.autoScales, @"Filtering reopened or reset the current PDF");
+    [reader fit:nil];
+    if (snapshots) Snapshot(reader, [dir URLByAppendingPathComponent:@"Topic.png"], YES);
+    ClickDocument(browser, 1);
+    WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 1; }, @"click on filtered cover");
+    [reader navigate:Command(hgb_Step_PreviousFile)];
+    WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 0; }, @"previous filtered PDF");
+    [reader navigate:Command(hgb_Step_Next)];
+    ticket = reader.viewer.ticket;
+    browser.presentation.selectedSegment = 1;
+    [browser.presentation sendAction:browser.presentation.action to:browser.presentation.target];
+    Check(reader.viewer.ticket == ticket && reader.viewer.page == 1 && [browser.documents numberOfItemsInSection:0] == 2,
+          @"List view lost the selection or filter");
+    [reader navigate:Command(hgb_Step_NextFile)];
+    WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && reader.viewer.file == 1; }, @"next filtered PDF");
+    Check([reader.window.title containsString:titles[2]] && browser.documents.selectionIndexPaths.anyObject.item == 1,
+          @"File navigation escaped the filter or missed the selection");
+    SelectCategory(browser, @"All PDFs");
+    Check(reader.viewer.file == 2 && reader.viewer.files == titles.count, @"All PDFs did not keep the selected document");
+    if (snapshots) {
+        reader.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+        Snapshot(reader, [dir URLByAppendingPathComponent:@"List.png"], NO);
+    }
+    SelectCategory(browser, @"Glacier");
+    WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && [reader.window.title containsString:@"Survey"]; },
+            @"recurring title topic");
+    Check(browser.files.count == 2 && reader.viewer.file == 0, @"Topic did not open its first matching PDF");
+    ClickDocument(browser, 1);
+    WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && [reader.window.title containsString:@"Retreat"]; },
+            @"reading the selected list item");
+    CGFloat readingWidth = NSWidth(reader.pdfView.frame);
+    InvokeTool(reader, @"Sidebar");
+    [reader.window layoutIfNeeded];
+    Check(!browser.browserVisible && !reader.pdfView.hidden && NSWidth(reader.pdfView.frame) > readingWidth + 200,
+          @"Hiding the folder did not expand the PDF");
+    InvokeTool(reader, @"Sidebar");
+    Check(browser.browserVisible && reader.viewer.file == 1, @"Showing the folder moved the selection");
+    [reader.window layoutIfNeeded];
+    [browser.splitView adjustSubviews];
+    CGFloat divider = NSMinX(browser.splitView.arrangedSubviews[2].frame);
+    CGFloat delta = NSWidth(browser.splitView.arrangedSubviews[2].frame) > 430 ? 40 : -40;
+    [browser.splitView setPosition:divider + delta ofDividerAtIndex:1];
+    [reader.window layoutIfNeeded];
+    Check(fabs(NSMinX(browser.splitView.arrangedSubviews[2].frame) - divider) > 10 && reader.viewer.file == 1,
+          [NSString stringWithFormat:@"Divider %.1f + %.1f; panes %@, %@, %@; selection %llu", divider, delta,
+           NSStringFromRect(browser.splitView.arrangedSubviews[0].frame), NSStringFromRect(browser.splitView.arrangedSubviews[1].frame),
+           NSStringFromRect(browser.splitView.arrangedSubviews[2].frame), reader.viewer.file]);
+    [reader.window setContentSize:NSMakeSize(860, 550)];
+    [reader.window layoutIfNeeded];
+    Check(NSWidth(reader.pdfView.frame) >= 360 && NSWidth(browser.documents.enclosingScrollView.frame) >= 214,
+          @"Narrow window clipped the reader or documents");
+    Choose(reader, @"Contact Sheet");
+    Check(reader.board.position.count == reader.viewer.pages && browser.files.count == 2,
+          @"The reader's contact sheet replaced the folder browser");
+    Choose(reader, @"Two Pages");
+    SelectCategory(browser, @"Images");
+    WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Image; }, @"mixed-folder images");
+    SelectCategory(browser, @"Ecology");
+    SelectCategory(browser, @"arXiv");
+    WaitFor(^BOOL{ return reader.viewer.kind == hgb_Kind_Pdf && [reader.window.title isEqual:@"2410.01234v2.pdf"]; },
+            @"rapid topic changes");
+    Check(reader.viewer.files == 1 && reader.pdfView.displayMode == kPDFDisplayTwoUp, @"Lost PDF layout or subset");
+    CheckLayout(reader, 2);
+    [reader close];
+
+    NSURL *single = [folder URLByAppendingPathComponent:@"One Paper" isDirectory:YES];
+    Check([fm createDirectoryAtURL:single withIntermediateDirectories:NO attributes:nil error:nil], @"Single PDF fixture folder");
+    NSURL *paper = Paper(single, @"2406.12345v2.pdf", @"Untitled", @[@"Measuring Light"]);
+    HGBWindow *singleReader = Open(@[single], hgb_Kind_Pdf);
+    WaitFor(^BOOL{ return !singleReader.browser.indexing; }, @"single-document arXiv subject");
+    SelectCategory(singleReader.browser, @"Computer Vision");
+    Check(singleReader.browser.files.count == 1, @"A single PDF in a folder lost its subject");
+    NSURL *renamed = [single URLByAppendingPathComponent:@"Measuring Light [arXiv 2406.12345v2].pdf"];
+    Check([fm moveItemAtURL:paper toURL:renamed error:nil], @"Cannot rename sample");
+    [singleReader updateFileNames:@{HGBFileKey(paper): renamed}];
+    SelectCategory(singleReader.browser, @"All PDFs");
+    Check([singleReader.browser.files.firstObject.lastPathComponent isEqual:renamed.lastPathComponent] &&
+          [singleReader.window.title isEqual:renamed.lastPathComponent], @"The browser restored an old filename");
+    [singleReader close];
+}
+
+static void BundleSize(NSURL *bundle) {
+    NSDirectoryEnumerator *contents = [NSFileManager.defaultManager enumeratorAtURL:bundle
+        includingPropertiesForKeys:@[] options:0 errorHandler:^BOOL(NSURL *url, NSError *error) {
+            Check(NO, error.localizedDescription);
+            return NO;
+        }];
+    uint64_t logical = 0, allocated = 0;
+    for (NSURL *file in contents) {
+        struct stat info;
+        if (lstat(file.fileSystemRepresentation, &info) != 0)
+            Check(NO, [NSString stringWithFormat:@"Cannot measure %@: %s", file.path, strerror(errno)]);
+        if (!S_ISREG(info.st_mode)) continue;
+        logical += info.st_size;
+        allocated += info.st_blocks * 512;
+    }
+    Check(logical > 0, [@"Empty or missing application: " stringByAppendingString:bundle.path]);
+    printf("%s: %.2f MB bundle, %.2f MB allocated\n", bundle.lastPathComponent.UTF8String, logical / 1e6, allocated / 1e6);
+}
+
+// Window visibility is not first paint. Only read bounds, never another app's pixels.
+static CGSize WindowSize(pid_t pid) {
     NSArray *info = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
     for (NSDictionary *item in info) {
         if ([item[(__bridge id)kCGWindowOwnerPID] intValue] != pid ||
             [item[(__bridge id)kCGWindowLayer] intValue] != 0) continue;
         CGRect frame;
         if (CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)item[(__bridge id)kCGWindowBounds], &frame)
-            && frame.size.width >= 240 && frame.size.height >= 180) return YES;
+            && frame.size.width >= 240 && frame.size.height >= 180) return frame.size;
     }
-    return NO;
+    return CGSizeZero;
 }
 
-static double WindowTime(NSURL *bundle, NSURL *file) {
+enum { Trials = 5 };
+typedef struct {
+    double window[Trials], memory[Trials], peak[Trials], cpu[Trials];
+} LaunchSamples;
+
+static double Median(double values[Trials]) {
+    qsort_b(values, Trials, sizeof(double), ^int(const void *a, const void *b) {
+        double x = *(const double *)a, y = *(const double *)b;
+        return (x > y) - (x < y);
+    });
+    return values[Trials / 2];
+}
+
+static void MeasureLaunch(NSURL *bundle, NSURL *file, LaunchSamples *samples, int trial) {
     NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
     NSArray<NSRunningApplication *> *previous = workspace.runningApplications;
     NSWorkspaceOpenConfiguration *config = [NSWorkspaceOpenConfiguration configuration];
@@ -336,16 +879,34 @@ static double WindowTime(NSURL *bundle, NSURL *file) {
     Check(instance.processIdentifier > 0 && ![previous containsObject:instance] &&
           [instance.bundleURL.URLByResolvingSymlinksInPath.path isEqualToString:bundle.URLByResolvingSymlinksInPath.path],
           @"Launch Services did not return a fresh instance of the requested application; left it alone");
-    double elapsed = 0;
     @try {
-        WaitFor(^BOOL{ return WindowShown(instance.processIdentifier); }, @"new application window");
-        elapsed = CACurrentMediaTime() - start;
-        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.35]];
+        pid_t pid = instance.processIdentifier;
+        WaitFor(^BOOL{ return WindowSize(pid).width > 0; }, @"new application window");
+        double elapsed = (CACurrentMediaTime() - start) * 1000;
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:2]];
+        CGSize size = WindowSize(pid);
+        Check(!instance.terminated && size.width > 0, @"The benchmark window closed before sampling");
+        struct rusage_info_v4 usage = {0};
+        if (proc_pid_rusage(pid, RUSAGE_INFO_V4, (rusage_info_t *)&usage) != 0)
+            Check(NO, [NSString stringWithFormat:@"Cannot measure %@: %s", bundle.lastPathComponent, strerror(errno)]);
+        mach_timebase_info_data_t clock;
+        Check(mach_timebase_info(&clock) == KERN_SUCCESS, @"Cannot read the Mach timebase");
+        double cpu = (usage.ri_user_time + usage.ri_system_time) * (double)clock.numer / clock.denom / 1e6;
+        double memory = usage.ri_phys_footprint / 1e6;
+        double peak = usage.ri_lifetime_max_phys_footprint / 1e6;
+        printf("  %-7s %-15s %8.1f %9.1f %9.1f %9.1f   %.0fx%.0f\n",
+               trial < 0 ? "warmup" : "sample", bundle.lastPathComponent.UTF8String, elapsed, memory, peak, cpu,
+               size.width, size.height);
+        if (trial >= 0) {
+            samples->window[trial] = elapsed;
+            samples->memory[trial] = memory;
+            samples->peak[trial] = peak;
+            samples->cpu[trial] = cpu;
+        }
     } @finally {
         if (!instance.terminated) [instance terminate];
         WaitFor(^BOOL{ return instance.terminated; }, @"closing the test instance");
     }
-    return elapsed * 1000;
 }
 
 static void Benchmark(NSURL *dir) {
@@ -355,14 +916,27 @@ static void Benchmark(NSURL *dir) {
     PDF(book, 1000);
     NSURL *hgb = [NSURL fileURLWithPath:@"target/Hemoglobin.app" isDirectory:YES].absoluteURL;
     NSURL *preview = [NSURL fileURLWithPath:@"/System/Applications/Preview.app" isDirectory:YES];
+    NSArray<NSURL *> *apps = @[hgb, preview];
+    for (NSURL *app in apps) BundleSize(app);
+    puts("Fresh processes, OS caches not cleared. Main process sampled 2 s after first normal window (not first paint).");
     for (NSURL *url in @[photo, book]) {
-        printf("%s; all measurements in ms, OS caches not cleared\n", url.lastPathComponent.UTF8String);
+        printf("\n%s\n  run     app             win (ms)  mem (MB) peak (MB)  CPU (ms)  window (pt)\n",
+               url.lastPathComponent.UTF8String);
+        LaunchSamples samples[2] = {0};
+        for (int i = -1; i < Trials; ++i) {
+            @autoreleasepool {
+                int first = i % 2 ? 1 : 0;
+                MeasureLaunch(apps[first], url, &samples[first], i);
+                MeasureLaunch(apps[1 - first], url, &samples[1 - first], i);
+            }
+        }
+        for (NSUInteger i = 0; i < apps.count; i++) {
+            LaunchSamples *s = &samples[i];
+            printf("  median  %-15s %8.1f %9.1f %9.1f %9.1f\n", apps[i].lastPathComponent.UTF8String,
+                   Median(s->window), Median(s->memory), Median(s->peak), Median(s->cpu));
+        }
         for (int i = 0; i < 3; ++i) {
             @autoreleasepool {
-                for (NSURL *app in (i % 2 ? @[preview, hgb] : @[hgb, preview])) {
-                    double ms = WindowTime(app, url);
-                    printf("  first normal window: %s %.1f\n", app.lastPathComponent.UTF8String, ms);
-                }
                 double start = CACurrentMediaTime();
                 HGBWindow *window = Open(@[url], url == photo ? hgb_Kind_Image : hgb_Kind_Pdf);
                 double loaded = CACurrentMediaTime();
@@ -377,6 +951,8 @@ static void Benchmark(NSURL *dir) {
 
 static void Run(NSURL *dir, BOOL snapshots) {
     NSFileManager *fm = NSFileManager.defaultManager;
+    CheckBrowser(dir, snapshots);
+    CheckRenames(dir, snapshots);
     if (snapshots) {
         NSApp.applicationIconImage = [[NSImage alloc] initWithContentsOfFile:@"target/Hemoglobin.app/Contents/Resources/Hemoglobin.icns"];
         HGBWindow *welcome = [HGBWindow new];
@@ -423,6 +999,7 @@ static void Run(NSURL *dir, BOOL snapshots) {
     }
 
     HGBWindow *gallery = Open(@[set, second], hgb_Kind_Image);
+    Check(gallery.browser == nil, @"An image-only directory lost its photo gallery");
     Check(gallery.viewer.files == 2 && [gallery.window.title isEqual:@"frame 2.jpeg"],
           [NSString stringWithFormat:@"Expected two distinct files starting with frame 2.jpeg; got %llu starting with %@",
               gallery.viewer.files, gallery.window.title]);
@@ -455,6 +1032,9 @@ static void Run(NSURL *dir, BOOL snapshots) {
     [mixed close];
 
     HGBWindow *image = Open(@[photo], hgb_Kind_Image);
+    CheckLayout(image, 0);
+    Check(!LayoutButtons(image).subitems[1].enabled && !LayoutButtons(image).subitems[2].enabled,
+          @"Single photo must not offer multi-file layouts");
     Check(image.canvas.zoom > 0 && image.canvas.zoom < 1, @"Image did not fit");
     Snapshot(image, snapshots ? [dir URLByAppendingPathComponent:@"Image.png"] : nil, YES);
     uint64_t edge = image.canvas.asset.plan.edge;
@@ -469,6 +1049,7 @@ static void Run(NSURL *dir, BOOL snapshots) {
     [image close];
 
     HGBWindow *pdf = Open(@[book], hgb_Kind_Pdf);
+    Check(pdf.browser == nil, @"Opening one PDF must not scan its folder");
     Check(pdf.viewer.pages == 1000 && pdf.pdfView.autoScales, @"PDF did not open at fit width");
     Check([[pdf.pdfView.document pageAtIndex:0].string containsString:@"terrain"], @"PDF text missing");
     [pdf toggleThumbnails:nil];
@@ -519,7 +1100,7 @@ int main(int argc, const char **argv) {
                 Benchmark(dir);
             } else {
                 Run(dir, samples);
-                puts("Passed: images, SVG, EXIF, sampling, gallery, stale loads, recovery, four modes, scaling and 1,000-page PDF");
+                puts("Passed: folder categories, grid/list, reader selection, rename and undo, CLI, gallery, zoom, four modes and 1,000-page PDF");
             }
         } @catch (NSException *exception) {
             if (![exception.name isEqualToString:@"HemoglobinCheck"]) @throw;

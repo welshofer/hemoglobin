@@ -1,17 +1,19 @@
 #import "Canvas.h"
 #import "Board.h"
-
-FOUNDATION_EXPORT void HGBAddModes(NSMenu *menu, id target);
+#import "FolderBrowser.h"
 
 @interface HGBWindow : NSWindowController
++ (NSMenu *)zoomLevels;
 @property (nonatomic, readonly) hgb_Viewer viewer;
 @property (nonatomic, readonly) HGBCanvas *canvas;
 @property (nonatomic, readonly) PDFView *pdfView;
 @property (nonatomic, readonly) HGBBoard *board;
+@property (nonatomic, readonly) HGBFolderBrowser *browser;
 @property (nonatomic, readonly) hgb_Mode mode;
 @property (nonatomic, readonly) BOOL available;
 @property (nonatomic, copy) void (^onClose)(HGBWindow *);
 - (void)openURLs:(NSArray<NSURL *> *)urls;
+- (void)updateFileNames:(NSDictionary<NSString *, NSURL *> *)moves;
 - (IBAction)navigate:(id)sender;
 - (IBAction)goToNumber:(id)sender;
 - (IBAction)toggleThumbnails:(id)sender;

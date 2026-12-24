@@ -1,7 +1,44 @@
 /// The helper travels with the signed bundle. A symlink on PATH follows the installed copy.
 namespace launcher
 
-priv const USAGE: str = "Usage: hgb [--] [FILE | FOLDER]...\nOpen images, PDFs or a folder in Hemoglobin.\n"
+priv const USAGE: str = "Usage: hgb [--] [FILE | FOLDER]...\n       hgb rename-pdfs [--arxiv-only] [--apply] FOLDER\nOpen files in Hemoglobin or preview PDF filenames. See hgb rename-pdfs --help.\n"
+priv const RENAME_HELP: str = "Usage: hgb rename-pdfs [--arxiv-only] [--apply] [--] FOLDER\nPreview names from PDF titles or first-page headings. No subfolders or hidden files.\n  --arxiv-only  Only process downloads named with an arXiv ID.\n  --apply       Rename in place instead of previewing. Never overwrite another file.\n"
+
+@c_fn("hgb_cli_name")
+priv fn cli_name(title: [u8], identifier: [u8], mut out: [u8]) -> u64 {
+    hgb.paper_name(title, identifier, mut out)
+}
+
+priv extern service Papers {
+    @c_symbol("hgb_cli_name")
+    fn namer() -> std.ffi.CFn<fn([u8], [u8], mut [u8]) -> u64>
+    fn scan(folder: [u8], apply: bool, arxiv_only: bool,
+            namer: std.ffi.CFn<fn([u8], [u8], mut [u8]) -> u64>) -> u8 = "hgb_rename_pdfs"
+}
+
+priv fn rename_pdfs(args: [str]) -> u8 needs { std.sys.Stdio, Papers } fails { std.sys.IoError } {
+    let apply = false
+    let arxiv_only = false
+    let options = true
+    let folder = ""
+    for arg in args {
+        if options && arg == "--" { options = false }
+        else if options && arg == "--apply" && !apply { apply = true }
+        else if options && arg == "--arxiv-only" && !arxiv_only { arxiv_only = true }
+        else if options && (arg == "--help" || arg == "-h") {
+            std.sys.Stdio.write_out(RENAME_HELP)?
+            return 0
+        } else if arg.is_empty() || (options && arg.starts_with("-")) || !folder.is_empty() {
+            std.sys.Stdio.eprintln("hgb: unexpected argument '$arg'\n$RENAME_HELP")
+            return 2
+        } else { folder = arg.clone() }
+    }
+    if folder.is_empty() {
+        std.sys.Stdio.eprintln(RENAME_HELP)
+        return 2
+    }
+    Papers.scan(folder, apply, arxiv_only, Papers.namer())
+}
 
 priv fn bundle(executable: str) -> str fails { NotFound } {
     let bin = std.path.parent(executable)?
@@ -43,8 +80,11 @@ priv fn launch(args: [str]) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.S
     0
 }
 
-priv fn command(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+priv fn command(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio, Papers } {
     try {
+        if args.len() > 0 && args[0] == "rename-pdfs" {
+            return rename_pdfs(args.view_of()[1..args.len()])?
+        }
         launch(args.view_of())?
     } catch {
         NotFound { .. } => {
@@ -63,7 +103,7 @@ priv fn command(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs, std.s
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemProcess } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemProcess, Papers } {
         command(std.os.args())
     }
 }

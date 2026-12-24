@@ -98,6 +98,15 @@
     [_reader cancelAll];
 }
 
+- (void)updateFiles:(NSArray<NSURL *> *)files book:(NSURL *)book {
+    _files = files;
+    _book = book;
+    [_reader cancelAll];
+    for (HGBCard *card in _cards.allValues) [card removeFromSuperview];
+    [_cards removeAllObjects];
+    [self refresh];
+}
+
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)fitting { return _requested == 0; }
 - (double)zoom {

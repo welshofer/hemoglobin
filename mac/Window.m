@@ -9,20 +9,48 @@ static NSImage *Symbol(NSString *name, NSString *label) {
     return [NSImage imageWithSystemSymbolName:name accessibilityDescription:label];
 }
 
-void HGBAddModes(NSMenu *menu, id target) {
-    NSArray *titles = @[@"Continuous Scroll", @"Single Page", @"Two Pages", @"Contact Sheet"];
-    for (NSNumber *value in @[@(hgb_Mode_Contact), @(hgb_Mode_Continuous), @(hgb_Mode_Single), @(hgb_Mode_TwoPages)]) {
-        NSInteger mode = value.integerValue;
-        NSString *key = mode == hgb_Mode_Contact ? @"6" : @(mode + 1).stringValue;
-        NSMenuItem *item = [menu addItemWithTitle:titles[mode] action:@selector(changeMode:) keyEquivalent:key];
-        item.tag = mode;
-        item.target = target;
-        if (mode == hgb_Mode_Contact) {
-            item.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
-            [menu addItem:NSMenuItem.separatorItem];
-        }
-    }
+// Show the entire spread at rest; edit just the selected page or file number.
+@interface HGBPositionFormatter : NSFormatter
+@property (nonatomic) uint64_t count;
+@property (nonatomic) hgb_Mode mode;
+@end
+
+@implementation HGBPositionFormatter
+- (NSString *)stringForObjectValue:(id)value {
+    uint64_t number = [value longLongValue];
+    if (!number || number > _count) return @"—";
+    hgb_Position pos = {number - 1, _count};
+    hgb_Span span = hgb_spread(&pos, _mode);
+    if (span.end - span.start == 2)
+        return [NSString stringWithFormat:@"%llu–%llu of %llu", span.start + 1, span.end, _count];
+    return [NSString stringWithFormat:@"%llu of %llu", number, _count];
 }
+
+- (NSString *)editingStringForObjectValue:(id)value { return [value description]; }
+
+- (BOOL)getObjectValue:(id *)object forString:(NSString *)string errorDescription:(NSString **)error {
+    NSString *text = [string stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSCharacterSet *invalid = [NSCharacterSet characterSetWithCharactersInString:@"0123456789"].invertedSet;
+    if (!text.length || text.length > 18 || [text rangeOfCharacterFromSet:invalid].location != NSNotFound ||
+        text.longLongValue < 1 || (uint64_t)text.longLongValue > _count) {
+        if (error) *error = [NSString stringWithFormat:@"Enter a whole number from 1 to %llu.", _count];
+        return NO;
+    }
+    if (object) *object = @(text.longLongValue);
+    return YES;
+}
+@end
+
+@interface HGBPDFView : PDFView
+@end
+
+@implementation HGBPDFView
+- (void)drawPage:(PDFPage *)page toContext:(CGContextRef)context {
+    // Tile draws can outlive a quick file switch. A PDFPage only weakly references its document.
+    __attribute__((objc_precise_lifetime)) PDFDocument *owner = page.document;
+    if (owner) [super drawPage:page toContext:context];
+}
+@end
 
 static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     NSTextField *label = [NSTextField labelWithString:text];
@@ -94,7 +122,8 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 }
 @end
 
-@interface HGBWindow () <NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation, NSTableViewDataSource,
+@interface HGBWindow () <NSWindowDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSTextFieldDelegate,
+                         NSMenuItemValidation, NSTableViewDataSource,
                          NSTableViewDelegate, PDFViewDelegate>
 @end
 
@@ -116,7 +145,12 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     hgb_Mode _returnMode;
     NSUInteger _returnIndex;
     double _returnZoom;
-    NSButton *_back, *_forward, *_position, *_minus, *_percent, *_plus, *_fit, *_sidebar, *_modes;
+    NSToolbarItem *_sidebar, *_back, *_forward;
+    NSTextField *_position;
+    NSLayoutConstraint *_positionWidth;
+    NSMenuToolbarItem *_scale;
+    NSToolbarItemGroup *_layouts;
+    NSArray<NSImage *> *_layoutOutlines, *_layoutFills;
 }
 
 - (instancetype)init {
@@ -128,7 +162,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
         window.releasedWhenClosed = NO;
         window.restorable = NO;
         window.minSize = NSMakeSize(620, 410);
-        window.title = @"Hemoglobin";
+        window.title = @"Open Document";
         window.titlebarAppearsTransparent = YES;
         window.titleVisibility = NSWindowTitleHidden;
         window.movableByWindowBackground = YES;
@@ -202,6 +236,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 
 - (void)windowWillClose:(NSNotification *)notification {
     _viewer = hgb_open(&_viewer, 0);
+    [_browser stop];
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [_reader cancelAll];
@@ -216,6 +251,20 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 
 #pragma mark - Opening and presentation
 
+- (void)updateToolbarStyle {
+    NSWindow *window = self.window;
+    NSRect frame = window.frame;
+    NSWindowToolbarStyle style = NSWidth(frame) < 940 ? NSWindowToolbarStyleExpanded : NSWindowToolbarStyleUnified;
+    if (window.toolbarStyle == style) return;
+    // AppKit can resize the window to preserve the content height when the title changes rows.
+    window.toolbarStyle = style;
+    if (!NSEqualRects(window.frame, frame)) [window setFrame:frame display:NO];
+}
+
+- (void)windowDidResize:(NSNotification *)notification {
+    if (self.window.toolbar) [self updateToolbarStyle];
+}
+
 - (void)openURLs:(NSArray<NSURL *> *)urls {
     _available = NO;
     [self clearMessage];
@@ -223,9 +272,10 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
         if ([url startAccessingSecurityScopedResource]) [_access addObject:url];
     }
     self.window.movableByWindowBackground = NO;
+    self.window.title = urls.count == 1 ? urls.firstObject.lastPathComponent : @"Open Files";
     self.window.titleVisibility = NSWindowTitleVisible;
     self.window.titlebarAppearsTransparent = NO;
-    self.window.toolbarStyle = NSWindowToolbarStyleUnified;
+    [self updateToolbarStyle];
     self.window.backgroundColor = NSColor.underPageBackgroundColor;
     NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:@"Viewer"];
     toolbar.delegate = self;
@@ -235,23 +285,76 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     [_spinner startAnimation:nil];
     __weak HGBWindow *weakSelf = self;
     uint64_t ticket = _viewer.ticket;
-    [_reader collect:urls completion:^(NSArray<NSURL *> *files, NSError *error) {
+    [_reader collect:urls completion:^(NSArray<NSURL *> *files, NSString *folder, NSError *error) {
         HGBWindow *owner = weakSelf;
         if (!owner || owner.viewer.ticket != ticket) return;
-        [owner start:files error:error];
+        [owner start:files folder:folder error:error];
     }];
 }
 
-- (void)start:(NSArray<NSURL *> *)files error:(NSError *)error {
+- (void)start:(NSArray<NSURL *> *)files folder:(NSString *)folder error:(NSError *)error {
     if (error) {
         [_spinner stopAnimation:nil];
         [self message:error.localizedDescription];
         return;
     }
-    _files = files;
-    _showThumbnails = files.count > 1;
-    _viewer = hgb_open(&_viewer, files.count);
+    if (folder) _browser = [[HGBFolderBrowser alloc] initWithFolder:folder files:files reader:_reader canvas:_body];
+    if (_browser) {
+        self.window.minSize = NSMakeSize(810, 460);
+        NSRect frame = self.window.frame;
+        NSRect screen = self.window.screen.visibleFrame;
+        if (frame.size.width < 1240 && screen.size.width > frame.size.width && !(self.window.styleMask & NSWindowStyleMaskFullScreen)) {
+            CGFloat width = MIN(1240, screen.size.width);
+            frame.origin.x = MAX(NSMinX(screen), MIN(NSMidX(frame) - width / 2, NSMaxX(screen) - width));
+            frame.size.width = width;
+            [self.window setFrame:frame display:NO];
+        }
+        _browser.view.frame = _stage.bounds;
+        _browser.view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        [_stage addSubview:_browser.view];
+        [_stage layoutSubtreeIfNeeded];
+        __weak HGBWindow *weakSelf = self;
+        _browser.onSelect = ^(NSArray<NSURL *> *visible, NSUInteger index) {
+            [weakSelf browse:visible index:index];
+        };
+    }
+    _files = _browser ? _browser.files : files;
+    _showThumbnails = _browser || _files.count > 1;
+    _viewer = hgb_open(&_viewer, _files.count);
     [self readSelection];
+}
+
+- (void)browse:(NSArray<NSURL *> *)files index:(NSUInteger)index {
+    if (index >= files.count) return;
+    BOOL same = [_files[_viewer.file] isEqual:files[index]];
+    _files = files;
+    [self transition:hgb_filter(&_viewer, files.count, index, same)];
+    if (same) [self updateControls];
+}
+
+- (void)updateFileNames:(NSDictionary<NSString *, NSURL *> *)moves {
+    [_browser updateFileNames:moves];
+    NSMutableArray *updated = nil;
+    for (NSUInteger i = 0; i < _files.count; i++) {
+        NSURL *newURL = moves[HGBFileKey(_files[i])];
+        if (!newURL) continue;
+        if (!updated) updated = _files.mutableCopy;
+        updated[i] = newURL;
+    }
+    if (!updated) return;
+    BOOL activeMoved = ![_files[_viewer.file] isEqual:updated[_viewer.file]];
+    _files = updated;
+    [_reader cancelPreloads];
+    _changingMode = YES;
+    [_list reloadData];
+    [self updateSidebar];
+    [_board updateFiles:_files book:_asset.pdf ? _files[_viewer.file] : nil];
+    _changingMode = NO;
+    if (activeMoved && _viewer.kind == hgb_Kind_Loading) {
+        [self readSelection];
+    } else {
+        [self updateControls];
+    }
 }
 
 - (HGBTarget)target {
@@ -260,6 +363,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 }
 
 - (void)readSelection {
+    [_position abortEditing];
     [_board removeFromSuperview];
     _board = nil;
     [_request cancel];
@@ -311,7 +415,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
         }
         _canvas.hidden = NO;
         [_canvas displayAsset:asset];
-        [self.window makeFirstResponder:_canvas];
+        if (!_browser.hasBrowserFocus) [self.window makeFirstResponder:_canvas];
         [self preloadNeighbors];
     }
     [self updateSidebar];
@@ -358,7 +462,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 
 - (void)showPDF:(PDFDocument *)document {
     if (!_pdfView) {
-        _pdfView = [[PDFView alloc] initWithFrame:_body.bounds];
+        _pdfView = [[HGBPDFView alloc] initWithFrame:_body.bounds];
         _pdfView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         _pdfView.delegate = self;
         _pdfView.displaysAsBook = NO;
@@ -390,7 +494,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     [_pdfView goToPage:[_asset.pdf pageAtIndex:index]];
     if (index == 0) [self revealPDFStart];
     _changingMode = NO;
-    [self.window makeFirstResponder:_pdfView];
+    if (!_browser.hasBrowserFocus) [self.window makeFirstResponder:_pdfView];
 }
 
 - (void)revealPDFStart {
@@ -436,19 +540,15 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     return _board ? _board.position : hgb_position(&_viewer, false);
 }
 
-- (void)showModes:(NSButton *)sender {
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"View"];
-    HGBAddModes(menu, self);
-    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSHeight(sender.bounds) + 3) inView:sender];
-}
-
 - (IBAction)changeMode:(id)sender {
-    hgb_Mode mode = (hgb_Mode)[sender tag];
+    if (sender == _layouts && _layouts.selectedIndex < 0) return;
+    hgb_Mode mode = sender == _layouts ? _layouts.subitems[_layouts.selectedIndex].tag : [sender tag];
     if (![self enabled:@selector(changeMode:) tag:mode]) return;
     if (mode == self.mode) {
-        if (mode == hgb_Mode_Contact) [self finishBoard:NO];
+        if ([sender isKindOfClass:NSMenuItem.class] && mode == hgb_Mode_Contact) [self finishBoard:NO];
         return;
     }
+    [_position abortEditing];
     if (mode == hgb_Mode_Contact) {
         _returnMode = self.mode;
         _returnIndex = self.position.index;
@@ -508,6 +608,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 }
 
 - (void)boardChanged {
+    if (_browser && !_asset.pdf) [_browser selectDocument:self.fileIndex];
     if (!_fileScroll.hidden && _list && (NSUInteger)_list.selectedRow != self.fileIndex) {
         [_list selectRowIndexes:[NSIndexSet indexSetWithIndex:self.fileIndex] byExtendingSelection:NO];
         [_list scrollRowToVisible:self.fileIndex];
@@ -541,6 +642,12 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 }
 
 - (void)updateSidebar {
+    if (_browser) {
+        if (!_showThumbnails && _browser.hasBrowserFocus) [self focusReader];
+        _browser.browserVisible = _showThumbnails;
+        [_browser selectDocument:self.fileIndex];
+        return;
+    }
     BOOL sidebar = _showThumbnails && self.mode != hgb_Mode_Contact;
     BOOL files = sidebar && _viewer.files > 1;
     BOOL pages = sidebar && !files && _viewer.kind == hgb_Kind_Pdf;
@@ -597,12 +704,12 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 }
 
 - (IBAction)setSidebar:(id)sender {
-    if (self.mode == hgb_Mode_Contact) [self finishBoard:NO];
+    if (!_browser && self.mode == hgb_Mode_Contact) [self finishBoard:NO];
     if (_showThumbnails != ([sender tag] == 1)) [self toggleThumbnails:sender];
 }
 
 - (IBAction)toggleThumbnails:(id)sender {
-    if (self.mode == hgb_Mode_Contact) {
+    if (!_browser && self.mode == hgb_Mode_Contact) {
         [self finishBoard:NO];
         if (_showThumbnails) return;
     }
@@ -646,28 +753,67 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     return hgb_advance(&pos, fileStep ? hgb_Mode_Single : self.mode, step);
 }
 
+- (void)goToIndex:(NSUInteger)index {
+    if (index >= self.position.count) { NSBeep(); return; }
+    if (_board) [_board selectIndex:index];
+    else [self transition:hgb_jump(&_viewer, index, false)];
+}
+
+- (void)focusReader {
+    NSView *reader = _board ?: (_asset.pdf ? (NSView *)_pdfView : _canvas);
+    [self.window makeFirstResponder:reader];
+}
+
+- (void)commitNumber:(NSTextField *)field {
+    NSInteger number = field.integerValue;
+    [self focusReader];
+    [self goToIndex:number - 1];
+    [self updateControls];
+}
+
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)editor doCommandBySelector:(SEL)command {
+    if (control != _position || command != @selector(cancelOperation:)) return NO;
+    [_position abortEditing];
+    [self focusReader];
+    [self updateControls];
+    return YES;
+}
+
+- (BOOL)control:(NSControl *)control didFailToFormatString:(NSString *)string errorDescription:(NSString *)error {
+    NSBeep();
+    [control.currentEditor selectAll:nil];
+    if (error) NSAccessibilityPostNotificationWithUserInfo(control, NSAccessibilityAnnouncementRequestedNotification,
+        @{NSAccessibilityAnnouncementKey: error, NSAccessibilityPriorityKey: @(NSAccessibilityPriorityHigh)});
+    return NO;
+}
+
 - (IBAction)goToNumber:(id)sender {
     hgb_Position pos = self.position;
     if (pos.count < 2) return;
+    if (self.window.toolbar.visible && _position.window && !_position.hiddenOrHasHiddenAncestor &&
+        [self.window makeFirstResponder:_position]) {
+        [_position selectText:nil];
+        return;
+    }
+    // The Go menu and Command-L must still work with the toolbar hidden.
     NSAlert *alert = [NSAlert new];
     alert.messageText = _viewer.kind == hgb_Kind_Pdf ? @"Go to page" : @"Go to file";
     alert.informativeText = [NSString stringWithFormat:@"Enter a number from 1 to %llu.", pos.count];
     NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 240, 24)];
     field.integerValue = pos.index + 1;
-    NSNumberFormatter *number = [NSNumberFormatter new];
-    number.minimum = @1;
-    number.maximum = @(pos.count);
-    number.allowsFloats = NO;
+    HGBPositionFormatter *number = [HGBPositionFormatter new];
+    number.count = pos.count;
     field.formatter = number;
+    field.delegate = self;
+    field.accessibilityLabel = _position.accessibilityLabel;
     alert.accessoryView = field;
-    [alert addButtonWithTitle:@"Go"];
+    field.target = [alert addButtonWithTitle:@"Go"];
+    field.action = @selector(performClick:);
     [alert addButtonWithTitle:@"Cancel"];
     alert.window.initialFirstResponder = field;
     [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
         if (result != NSAlertFirstButtonReturn) return;
-        if (field.integerValue < 1 || field.integerValue > (NSInteger)pos.count) { NSBeep(); return; }
-        if (self->_board) [self->_board selectIndex:field.integerValue - 1];
-        else [self transition:hgb_jump(&self->_viewer, field.integerValue - 1, false)];
+        [self goToIndex:field.integerValue - 1];
     }];
 }
 
@@ -710,19 +856,14 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     [_pdfView goToRect:box onPage:page];
 }
 
-- (void)chooseScale:(NSButton *)sender {
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Scale"];
++ (NSMenu *)zoomLevels {
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Zoom Levels"];
     for (NSNumber *value in @[@25, @50, @75, @100, @125, @150, @200, @250, @400]) {
-        if (self.mode == hgb_Mode_Contact && (value.intValue < 50 || value.intValue > 250)) continue;
         NSString *label = [NSString stringWithFormat:@"%@%%", value];
         NSMenuItem *item = [menu addItemWithTitle:label action:@selector(applyPercent:) keyEquivalent:@""];
-        item.target = self;
         item.tag = value.integerValue;
-        item.state = !self.fitting && lround(self.zoom * 100) == item.tag ? NSControlStateValueOn : NSControlStateValueOff;
     }
-    [menu addItem:NSMenuItem.separatorItem];
-    [menu addItemWithTitle:@"Zoom to Fit" action:@selector(fit:) keyEquivalent:@"9"].target = self;
-    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSHeight(sender.bounds) + 3) inView:sender];
+    return menu;
 }
 
 - (void)applyPercent:(NSMenuItem *)sender { [self zoomTo:sender.tag / 100.0]; }
@@ -735,13 +876,14 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     }
     if (action == @selector(goToNumber:)) return self.position.count > 1;
     if (action == @selector(toggleThumbnails:) || action == @selector(setSidebar:))
-        return _viewer.files > 1 || _viewer.kind == hgb_Kind_Pdf;
+        return _browser || _viewer.files > 1 || _viewer.kind == hgb_Kind_Pdf;
     if (action == @selector(changeMode:))
         return _asset && (tag == hgb_Mode_Single || tag == hgb_Mode_Contact || _asset.pdf || _viewer.files > 1);
+    if (action == @selector(applyPercent:))
+        return _asset && (self.mode != hgb_Mode_Contact || (tag >= 50 && tag <= 250));
     if (action == @selector(zoomToSelection:)) return !_board && _asset.pdf && _pdfView.currentSelection.pages.count > 0;
     if (action == @selector(zoomIn:) || action == @selector(zoomOut:) ||
-        action == @selector(actualSize:) || action == @selector(fit:) || action == @selector(chooseScale:) ||
-        action == @selector(showModes:)) {
+        action == @selector(actualSize:) || action == @selector(fit:)) {
         if (!_asset) return NO;
         if (action == @selector(zoomIn:)) return self.zoom < (self.mode == hgb_Mode_Contact ? 2.5 : (_board ? 8 : 32));
         if (action == @selector(zoomOut:))
@@ -752,7 +894,14 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     if (item.action == @selector(changeMode:)) item.state = _asset && self.mode == item.tag;
-    if (item.action == @selector(setSidebar:)) item.state = self.mode != hgb_Mode_Contact && _showThumbnails == item.tag;
+    if (item.action == @selector(setSidebar:)) {
+        if (item.tag == 1) item.title = _browser ? @"Folder Browser" : @"Thumbnails";
+        item.state = (_browser || self.mode != hgb_Mode_Contact) && _showThumbnails == item.tag;
+    }
+    if (item.action == @selector(navigate:) && (_position.currentEditor ||
+        (!item.keyEquivalentModifierMask && _browser.hasBrowserFocus))) return NO;
+    if (item.action == @selector(applyPercent:))
+        item.state = _asset && !self.fitting && fabs(self.zoom * 100 - item.tag) < 0.01;
     if (item.action == @selector(fit:)) item.state = self.fitting;
     if (item.action == @selector(actualSize:)) item.state = _asset && !self.fitting && fabs(self.zoom - 1) < 0.0001;
     return [self enabled:item.action tag:item.tag];
@@ -760,20 +909,34 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 
 #pragma mark - Toolbar
 
-- (NSButton *)button:(NSString *)icon title:(NSString *)title action:(SEL)action width:(CGFloat)width {
-    NSButton *button = icon ? [NSButton buttonWithImage:Symbol(icon, title) target:self action:action] :
-        [NSButton buttonWithTitle:@"" target:self action:action];
-    button.bordered = NO;
-    button.toolTip = title;
-    button.accessibilityLabel = title;
-    button.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightMedium];
-    [button.widthAnchor constraintEqualToConstant:width].active = YES;
-    [button.heightAnchor constraintEqualToConstant:26].active = YES;
-    return button;
+static NSToolbarItem *ToolbarButton(NSString *identifier, NSString *label, NSString *symbol, id target, SEL action) {
+    NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
+    item.label = label;
+    item.paletteLabel = label;
+    item.image = Symbol(symbol, label);
+    item.target = target;
+    item.action = action;
+    return item;
+}
+
+static NSToolbarItemGroup *ToolbarPair(NSString *identifier, NSString *label, NSToolbarItem *first, NSToolbarItem *second) {
+    NSToolbarItemGroup *group = [[NSToolbarItemGroup alloc] initWithItemIdentifier:identifier];
+    group.label = label;
+    group.controlRepresentation = NSToolbarItemGroupControlRepresentationExpanded;
+    group.subitems = @[first, second];
+    return group;
+}
+
+- (BOOL)validateToolbarItem:(NSToolbarItem *)item {
+    if (item == _layouts) return _asset != nil;
+    return [self enabled:item.action tag:item.tag];
 }
 
 - (NSArray<NSToolbarItemIdentifier> *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
-    return @[@"Browse", NSToolbarFlexibleSpaceItemIdentifier, @"Navigate", @"Zoom"];
+    // Let the variable-width zoom title grow into the flexible space, not move the buttons.
+    return @[@"Sidebar", @"Open", NSToolbarFlexibleSpaceItemIdentifier,
+             @"Zoom", @"ZoomSteps", NSToolbarSpaceItemIdentifier,
+             @"Layout", @"Navigate", @"Position"];
 }
 
 - (NSArray<NSToolbarItemIdentifier> *)toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar {
@@ -782,52 +945,138 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 
 - (NSToolbarItem *)toolbar:(NSToolbar *)toolbar itemForItemIdentifier:(NSString *)identifier
   willBeInsertedIntoToolbar:(BOOL)flag {
-    NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
-    item.label = identifier;
-    item.autovalidates = NO;
-    NSArray *buttons;
-    if ([identifier isEqualToString:@"Browse"]) {
-        _sidebar = [self button:@"sidebar.left" title:@"Thumbnails (⌥⌘S)" action:@selector(toggleThumbnails:) width:30];
-        NSButton *open = [self button:@"folder" title:@"Open… (⌘O)" action:@selector(openDocument:) width:30];
-        open.target = NSApp.delegate;
-        _modes = [self button:@"rectangle.grid.2x2" title:@"View mode" action:@selector(showModes:) width:30];
-        buttons = @[_sidebar, open, _modes];
+    NSToolbarItem *item;
+    if ([identifier isEqualToString:@"Sidebar"]) {
+        _sidebar = ToolbarButton(identifier, @"Toggle Sidebar", @"sidebar.leading", self, @selector(toggleThumbnails:));
+        _sidebar.navigational = YES;
+        return _sidebar;
+    } else if ([identifier isEqualToString:@"Open"]) {
+        item = ToolbarButton(identifier, @"Open", @"folder", NSApp.delegate, @selector(openDocument:));
+        item.toolTip = @"Open files or a folder (⌘O)";
         item.navigational = YES;
+        return item;
+    } else if ([identifier isEqualToString:@"Layout"]) {
+        NSArray *labels = @[@"Single", @"Continuous", @"Two Up", @"Contact Sheet"];
+        NSArray<NSString *> *symbols = @[@"rectangle.portrait", @"rectangle.grid.1x2", @"rectangle.split.2x1", @"square.grid.2x2"];
+        NSMutableArray *outlines = [NSMutableArray array], *fills = [NSMutableArray array];
+        // The native toolbar selection is subtle. A solid glyph also reads without color.
+        NSColor *accent = [NSColor.controlAccentColor colorWithSystemEffect:NSColorSystemEffectDeepPressed];
+        NSImageSymbolConfiguration *tint = [NSImageSymbolConfiguration configurationWithPaletteColors:@[accent]];
+        for (NSUInteger i = 0; i < symbols.count; i++) {
+            [outlines addObject:Symbol(symbols[i], labels[i])];
+            NSImage *filled = Symbol([symbols[i] stringByAppendingString:@".fill"], labels[i]);
+            [fills addObject:[filled imageWithSymbolConfiguration:tint]];
+        }
+        _layoutOutlines = outlines;
+        _layoutFills = fills;
+        _layouts = [NSToolbarItemGroup groupWithItemIdentifier:identifier images:_layoutOutlines
+            selectionMode:NSToolbarItemGroupSelectionModeSelectOne labels:labels target:self action:@selector(changeMode:)];
+        _layouts.controlRepresentation = NSToolbarItemGroupControlRepresentationExpanded;
+        _layouts.label = @"Document Layout";
+        const hgb_Mode modes[] = {hgb_Mode_Single, hgb_Mode_Continuous, hgb_Mode_TwoPages, hgb_Mode_Contact};
+        NSArray *shortcuts = @[@"⌘2", @"⌘1", @"⌘3", @"⌥⌘6"];
+        for (NSUInteger i = 0; i < _layouts.subitems.count; i++) {
+            NSToolbarItem *layout = _layouts.subitems[i];
+            layout.target = self;
+            layout.action = @selector(changeMode:);
+            layout.tag = modes[i];
+            layout.toolTip = [NSString stringWithFormat:@"%@ (%@)", layout.label, shortcuts[i]];
+        }
+        item = _layouts;
+        item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
+    } else if ([identifier isEqualToString:@"Zoom"]) {
+        _scale = [[NSMenuToolbarItem alloc] initWithItemIdentifier:identifier];
+        _scale.showsIndicator = YES;
+        _scale.autovalidates = NO;
+        _scale.label = @"Zoom Levels";
+        _scale.visibilityPriority = NSToolbarItemVisibilityPriorityLow;
+        _scale.toolTip = @"Choose a zoom level or fit to the window";
+        NSMenu *menu = [HGBWindow zoomLevels];
+        [menu insertItem:NSMenuItem.separatorItem atIndex:0];
+        [menu insertItemWithTitle:@"Zoom to Fit" action:@selector(fit:) keyEquivalent:@"9" atIndex:0];
+        for (NSMenuItem *preset in menu.itemArray) if (!preset.separatorItem) preset.target = self;
+        _scale.menu = menu;
+        item = _scale;
+    } else if ([identifier isEqualToString:@"ZoomSteps"]) {
+        NSToolbarItem *out = ToolbarButton(@"ZoomOut", @"Zoom Out", @"minus.magnifyingglass", self, @selector(zoomOut:));
+        NSToolbarItem *in = ToolbarButton(@"ZoomIn", @"Zoom In", @"plus.magnifyingglass", self, @selector(zoomIn:));
+        out.toolTip = @"Zoom Out (⌘−)";
+        in.toolTip = @"Zoom In (⌘+)";
+        item = ToolbarPair(identifier, @"Zoom", out, in);
     } else if ([identifier isEqualToString:@"Navigate"]) {
-        _back = [self button:@"chevron.left" title:@"Previous (←)" action:@selector(navigate:) width:26];
+        _back = ToolbarButton(@"Previous", @"Previous", @"chevron.backward", self, @selector(navigate:));
+        _forward = ToolbarButton(@"Next", @"Next", @"chevron.forward", self, @selector(navigate:));
         _back.tag = hgb_Step_Previous;
-        _position = [self button:nil title:@"Go to file or page (⌘L)" action:@selector(goToNumber:) width:114];
-        _forward = [self button:@"chevron.right" title:@"Next (→)" action:@selector(navigate:) width:26];
         _forward.tag = hgb_Step_Next;
-        buttons = @[_back, _position, _forward];
+        item = ToolbarPair(identifier, @"Navigation", _back, _forward);
+        item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
+    } else if ([identifier isEqualToString:@"Position"]) {
+        _position = [NSTextField textFieldWithString:@""];
+        _position.bezelStyle = NSTextFieldRoundedBezel;
+        _position.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightRegular];
+        _position.alignment = NSTextAlignmentCenter;
+        _position.delegate = self;
+        _position.target = self;
+        _position.action = @selector(commitNumber:);
+        _positionWidth = [_position.widthAnchor constraintEqualToConstant:64];
+        _positionWidth.active = YES;
+        item = [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
+        item.label = @"Go to File or Page";
+        item.autovalidates = NO;
+        item.view = _position;
+        item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
+        item.menuFormRepresentation = [[NSMenuItem alloc] initWithTitle:@"Go to File or Page…"
+                                                                 action:@selector(goToNumber:) keyEquivalent:@"l"];
     } else {
-        _minus = [self button:@"minus" title:@"Zoom out (⌘−)" action:@selector(zoomOut:) width:26];
-        _percent = [self button:nil title:@"Choose scale (⌘0 for actual size)" action:@selector(chooseScale:) width:55];
-        _plus = [self button:@"plus" title:@"Zoom in (⌘+)" action:@selector(zoomIn:) width:26];
-        _fit = [self button:@"arrow.up.left.and.arrow.down.right" title:@"Zoom to fit (⌘9)" action:@selector(fit:) width:30];
-        buttons = @[_minus, _percent, _plus, _fit];
+        return nil;
     }
-    NSStackView *group = [NSStackView stackViewWithViews:buttons];
-    group.spacing = 1;
-    item.view = group;
-    [self updateControls];
+    item.paletteLabel = item.label;
     return item;
 }
 
 - (void)updateControls {
     hgb_Position pos = self.position;
-    hgb_Span span = hgb_spread(&pos, self.mode);
-    if (span.end - span.start == 2)
-        _position.title = [NSString stringWithFormat:@"%llu–%llu / %llu", span.start + 1, span.end, pos.count];
-    else _position.title = pos.count ? [NSString stringWithFormat:@"%llu / %llu", pos.index + 1, pos.count] : @"—";
-    _percent.title = _asset ? (self.zoom < 0.005 ? @"<1%" : [NSString stringWithFormat:@"%.0f%%", self.zoom * 100]) : @"—";
-    _sidebar.contentTintColor = _showThumbnails && self.mode != hgb_Mode_Contact ? Ruby() : nil;
-    _fit.contentTintColor = self.fitting ? Ruby() : nil;
-    _modes.contentTintColor = self.mode == hgb_Mode_Contact ? Ruby() : nil;
-    if (_back && _minus && _sidebar) {
-        for (NSButton *button in @[_back, _position, _forward, _minus, _percent, _plus, _fit, _sidebar, _modes])
-            button.enabled = [self enabled:button.action tag:button.tag];
+    BOOL pdf = _viewer.kind == hgb_Kind_Pdf;
+    BOOL spread = self.mode == hgb_Mode_TwoPages;
+    NSString *unit = pdf ? (spread ? @"spread" : @"page") : (spread ? @"pair" : @"file");
+    _back.toolTip = [NSString stringWithFormat:@"Previous %@ (←)", unit];
+    _forward.toolTip = [NSString stringWithFormat:@"Next %@ (→)", unit];
+    _position.accessibilityLabel = pdf ? @"Page number" : @"File number";
+    _position.cell.accessibilityLabel = _position.accessibilityLabel;
+    _position.toolTip = pdf ? @"Go to page (⌘L)" : @"Go to file (⌘L)";
+    _position.enabled = [self enabled:@selector(goToNumber:) tag:0];
+    if (_position && !_position.currentEditor) {
+        HGBPositionFormatter *formatter = _position.formatter;
+        // NSCell caches formatted values. The number can stay at 1 while its
+        // meaning changes from file to page, or from a single page to a spread.
+        if (!formatter || formatter.count != pos.count || formatter.mode != self.mode) {
+            formatter = [HGBPositionFormatter new];
+            formatter.count = pos.count;
+            formatter.mode = self.mode;
+            _position.formatter = formatter;
+            NSString *widest = pos.count > 1 ? [NSString stringWithFormat:@"%llu–%llu of %llu",
+                pos.count - 1, pos.count, pos.count] : @"1 of 1";
+            CGFloat width = [widest sizeWithAttributes:@{NSFontAttributeName: _position.font}].width;
+            _positionWidth.constant = MAX(64, ceil(width) + 16);
+        }
+        _position.objectValue = @(pos.count ? pos.index + 1 : 0);
     }
+    NSString *percent = self.zoom < 0.005 ? @"<1%" : [NSString stringWithFormat:@"%.0f%%", self.zoom * 100];
+    _scale.enabled = _asset != nil;
+    _scale.title = !_asset ? @"—" : (self.fitting ? [@"Fit · " stringByAppendingString:percent] : percent);
+    BOOL shown = _showThumbnails && (_browser || self.mode != hgb_Mode_Contact);
+    _sidebar.toolTip = [NSString stringWithFormat:@"%@ %@ (⌥⌘S)", shown ? @"Hide" : @"Show",
+                        _browser ? @"folder browser" : @"thumbnails"];
+    NSInteger selection = -1;
+    for (NSUInteger i = 0; i < _layouts.subitems.count; i++) {
+        NSToolbarItem *layout = _layouts.subitems[i];
+        BOOL active = _asset && layout.tag == self.mode;
+        NSImage *icon = active ? _layoutFills[i] : _layoutOutlines[i];
+        if (layout.image != icon) layout.image = icon;
+        if (active) selection = i;
+    }
+    if (_layouts.selectedIndex != selection) _layouts.selectedIndex = selection;
+    [self.window.toolbar validateVisibleItems];
     if (!_asset) return;
     NSURL *url = _files[self.fileIndex];
     if (![self.window.representedURL isEqual:url]) {

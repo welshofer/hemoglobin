@@ -1,0 +1,95 @@
+namespace hgb
+
+/// Leave room for filesystem normalization. Never truncate the versioned identifier.
+priv const NAME_LIMIT: u64 = 220
+
+priv fn usable_title(title: str) -> bool {
+    let lower = std.text.ascii_lower_str(title)
+    for placeholder in ["untitled", "unknown", "no title", "title", "document", "paper", "manuscript",
+                        "preprint", "draft", "abstract", "introduction", "main", "arxiv", "latex", "pdf"] {
+        if lower == placeholder { return false }
+    }
+    for prefix in ["arxiv:", "arxiv ", "abstract ", "abstract:", "doi:", "https:", "http:", "file:",
+                   "www.", "microsoft word", "untitled ", "untitled-", "document1", "proceedings of ", "accepted at ",
+                   "submitted to ", "published as ", "anonymous submission"] {
+        if lower.starts_with(prefix) { return false }
+    }
+    for ext in [".tex", ".dvi", ".doc", ".docx", ".pdf", ".ps", ".pptx", ".indd"] {
+        if lower.ends_with(ext) { return false }
+    }
+    if lower.contains("@") || lower.contains("\u{fffd}") { return false }
+    if lower.len() >= 16 && (for i in 0..lower.len() {
+        let b = lower.byte(i)
+        if b != '-' && !std.text.is_ascii_hexdigit(b) { break false }
+    } else { true }) { return false }
+    let letters: u64 = 0
+    for c in title.chars() {
+        if std.text.is_alphabetic(c) { letters += 1 }
+    }
+    letters >= 4
+}
+
+priv fn clean_title(title: str) -> str {
+    let text = ""
+    let space = false
+    for c in title.chars() {
+        if c < 32 || (c >= 127 && c <= 159) || std.text.is_whitespace(c) {
+            space = true
+        } else if (c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) ||
+                  (c >= 0x2060 && c <= 0x206F) || c == 0xFEFF || c == 0xAD {
+            continue
+        } else if c == '/' || c == '\\' || c == ':' || c == '|' {
+            if !text.is_empty() && !text.ends_with(" -") { text.push(" -") }
+            space = true
+        } else if c == '?' || c == '*' || c == '<' || c == '>' || c == '"' {
+            space = true
+        } else {
+            if text.is_empty() && (c == '.' || c == '-') { continue }
+            if space && !text.is_empty() { text.push(" ") }
+            space = false
+            text.push_char(c)
+        }
+    }
+    text.trim_bytes({ b => b == ' ' || b == '.' || b == '-' })
+}
+
+priv fn file_name(title: str, identifier: str) -> str {
+    if title.len() > 4096 || identifier.len() > 64 || !usable_title(title.trim()) { return "" }
+    for i in 0..identifier.len() {
+        let b = identifier.byte(i)
+        if !std.text.is_ascii_alnum(b) && b != '.' && b != '-' { return "" }
+    }
+    let suffix = if identifier.is_empty() { ".pdf" } else { " [arXiv $identifier].pdf" }
+    let text = clean_title(title)
+    let budget = NAME_LIMIT - suffix.len()
+    let end: u64 = 0
+    let word: u64 = 0
+    while end < text.len() {
+        let next = text.next_grapheme(end)
+        if next > budget { break }
+        if text.byte(end) == ' ' { word = end }
+        end = next
+    }
+    if end < text.len() && word > budget * 3 / 4 { end = word }
+    let stem = text[0..end].trim_bytes({ b => b == ' ' || b == '.' || b == '-' })
+    if !usable_title(stem) { return "" }
+    "$stem$suffix"
+}
+
+/// Both the AppKit review and command line use the same filename policy.
+/// Zero means no trustworthy title. The caller supplies a 255-byte output buffer.
+pub fn paper_name(title: [u8], identifier: [u8], mut out: [u8]) -> u64 {
+    try {
+        let result = file_name(std.text.from_utf8_slice(title)?, std.text.from_utf8_slice(identifier)?)
+        if result.len() > out.len() { return 0 }
+        for i in 0..result.len() { out[i] = result.byte(i) }
+        result.len()
+    } catch {
+        std.Malformed { .. } => 0,
+    }
+}
+
+@export("hgb_paper_name")
+pub fn app_paper_name(title: [u8], identifier: [u8], mut out: [u8]) -> u64 {
+    paper_name(title, identifier, mut out)
+}

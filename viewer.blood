@@ -84,6 +84,17 @@ pub fn jump(s: Viewer, index: u64, files_only: bool) -> Viewer {
     Viewer { file: index, ..loading }
 }
 
+/// Filter the folder without replacing a selected document (or its in-flight read)
+/// just because that document has a different position in the new result set.
+@export("hgb_filter")
+pub fn filter_files(s: Viewer, files: u64, index: u64, same_document: bool) -> Viewer {
+    if files == 0 { return open(s, 0) }
+    if index >= files { return s }
+    if same_document { return Viewer { files, file: index, ..s } }
+    let pending = open(s, files)
+    Viewer { file: index, ..pending }
+}
+
 /// A spread is anchored to the first page in each pair. Keep the exact selection
 /// separately: switching back to Single must not lose a selected right-hand page.
 @export("hgb_spread")

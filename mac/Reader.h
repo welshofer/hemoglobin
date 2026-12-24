@@ -2,6 +2,8 @@
 #import <PDFKit/PDFKit.h>
 #import "HGB.h"
 
+FOUNDATION_EXPORT NSString *HGBFileKey(NSURL *file);
+
 typedef struct {
     hgb_Size viewport;
     double density;
@@ -23,7 +25,7 @@ typedef NS_ENUM(NSUInteger, HGBRead) { HGBDisplay, HGBPreload, HGBThumbnail, HGB
 typedef void (^HGBCompletion)(HGBAsset *asset, NSError *error);
 
 @interface HGBReader : NSObject
-- (void)collect:(NSArray<NSURL *> *)urls completion:(void (^)(NSArray<NSURL *> *, NSError *))completion;
+- (void)collect:(NSArray<NSURL *> *)urls completion:(void (^)(NSArray<NSURL *> *, NSString *folder, NSError *))completion;
 - (NSOperation *)read:(NSURL *)url target:(HGBTarget)target mode:(HGBRead)mode completion:(HGBCompletion)completion;
 - (NSOperation *)read:(NSURL *)url page:(NSUInteger)page target:(HGBTarget)target mode:(HGBRead)mode
            completion:(HGBCompletion)completion;

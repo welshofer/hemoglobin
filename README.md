@@ -1,17 +1,19 @@
 # Hemoglobin
 
-A small, read-only image and PDF viewer for Apple silicon Macs. Open one file,
+A small image and PDF viewer for Apple silicon Macs. Open one file,
 a selection, or a folder. Browse with the arrow keys, pinch to zoom, or
-double-click a photo to inspect it at pixel scale.
+double-click a photo to inspect it at pixel scale. You can also review and
+rename PDFs in place without changing their contents.
 
 Blood implements the file/page state machine, stale-load rejection, zoom and
-pan geometry, decode-size planning, build driver, and `hgb` launcher. The
+pan geometry, topic extraction and ranking, decode-size planning, filename
+policy, build driver and `hgb` launcher. The
 Objective-C host in `mac/` connects these to AppKit, Core Animation, ImageIO,
 and PDFKit. There is no embedded web engine or separate runtime to install.
 
 ## Build and open
 
-Use macOS 15 or newer on Apple silicon, Xcode with its macOS SDK selected, and
+Use macOS 26 or newer on Apple silicon, Xcode 26 or newer with its macOS SDK selected, and
 [Blood](https://github.com/anomalyco/blood/releases) with the matching `std-store`
 on `PATH`. Developed with Blood 0.0.20. No checkout of the compiler is needed.
 
@@ -42,8 +44,8 @@ ln -s "$HOME/Applications/Hemoglobin.app/Contents/MacOS/hgb" "$HOME/.local/bin/h
 
 The commands do not replace existing installations or links. Add
 `$HOME/.local/bin` to `PATH` if necessary. Keep `hgb` inside the bundle and
-symlink it rather than copying it. The helper resolves the app beside it and
-passes local files to macOS Launch Services. A successful exit means the open
+symlink it rather than copying it. For viewing, the helper resolves the app beside
+it and passes local files to macOS Launch Services. A successful exit means the open
 request was accepted; document errors appear in the window.
 
 ```sh
@@ -55,11 +57,81 @@ hgb -- -draft.png
 
 Without installing, invoke `target/Hemoglobin.app/Contents/MacOS/hgb` directly.
 
+## Rename downloaded PDFs
+
+Choose **File → Rename PDFs in Folder…** and select a folder. Review the
+current name, proposed name and source for each file. If the folder includes
+arXiv-style downloads, only those are checked by default. Use the checkboxes,
+**Select All**, **arXiv Only** or **None** to adjust the selection. Click
+**Rename** to apply it. **Undo Renames** is available in the same window
+until you close it; it won't overwrite a file that took the original name.
+
+The command-line version **previews by default**:
+
+```sh
+hgb rename-pdfs --arxiv-only ~/Downloads
+```
+
+For example, `2406.12345v2.pdf` can become
+`Light and Terrain - A Field Guide [arXiv 2406.12345v2].pdf`. After reviewing
+the proposed names, run:
+
+```sh
+hgb rename-pdfs --arxiv-only --apply ~/Downloads
+```
+
+Omit `--arxiv-only` to consider all visible PDFs in the selected folder.
+The filter recognizes ID-based filenames, not the download's origin.
+The CLI runs locally without opening a window, using the invoking user's file
+permissions. `--apply` **rescans** and renames all eligible files at that
+point. Use the Mac review window for per-file choices and undo. The CLI prints
+the changes but does not keep an undo history. Reopen a collection after
+renaming its files externally.
+
+Both interfaces prefer a usable PDF title and otherwise look for a prominent
+heading on page one. There is no network lookup, AI guess, or OCR. Names are
+sanitized and shortened to at most 220 UTF-8 bytes, preserving recognized
+arXiv IDs and versions. Hidden files, subfolders, symlinks, undownloaded
+placeholders, locked or unreadable PDFs, uncertain titles and conflicting
+names are not renamed. Files are rechecked before each move and existing names
+are never overwritten. Moves are independent: a failure does not roll back
+successful renames. The CLI exits with `2` for usage errors, `1` for scan or
+move failures, and `0` for a completed pass including reported skips.
+
 ## Viewing
 
 Drag items onto the window or press **Command-O**. Each selection opens as a
 collection in one window. Folder contents are sorted in Finder order, skipping
 hidden files and subfolders. Opening a single file does not scan its neighbors.
+
+### PDF folders
+
+Open a folder containing PDFs to get three resizable panes:
+
+1. **Categories** lists **All PDFs**, automatic topics with counts, and
+   **arXiv**, **Uncategorized**, **Unavailable** or **Images** when applicable.
+2. **Documents** shows the current selection as covers or a list. Switch with
+   the two buttons above the documents. A readable title is shown when one is
+   available; the original filename is in the tooltip.
+3. **Reader** shows the selected document with the same page layouts, text
+   selection, zoom and navigation as when opening it directly.
+
+Changing the filter keeps the current PDF, page and zoom if it still matches.
+Otherwise the reader opens the first result. **Option–Left/Right** moves
+between files in the active category. **Option–Command–S** hides or restores
+both browsing panes. A PDF's Contact Sheet stays in the reader pane.
+
+All PDFs are browsable while topics are built locally in the background.
+Hemoglobin uses PDF keywords, subjects, arXiv stamps, titles and recurring
+phrases in the opening text (up to two pages and 4,096 UTF-16 units total).
+Explicit subjects can stand alone; inferred topics must recur across PDFs.
+A PDF can belong to several groups. No OCR, Apple Intelligence, persistent
+catalog or network service is required. The index lasts only for the window;
+opening a folder does not rename or move anything.
+
+Photo-only folders and direct selections of files use the original gallery.
+
+### Reader shortcuts
 
 | Action | Shortcut |
 | --- | --- |
@@ -70,17 +142,30 @@ hidden files and subfolders. Opening a single file does not scan its neighbors.
 | Jump to a file or page by number | ⌘L |
 | Continuous Scroll / Single Page / Two Pages | ⌘1 / ⌘2 / ⌘3 |
 | Contact Sheet | ⌥⌘6 |
-| Hide sidebar / show thumbnails / toggle | ⌥⌘1 / ⌥⌘2 / ⌥⌘S |
+| Hide / show / toggle thumbnails or folder browser | ⌥⌘1 / ⌥⌘2 / ⌥⌘S |
 | Zoom in / out | ⌘+ / ⌘− |
 | Actual size / zoom to fit | ⌘0 / ⌘9 |
 | Zoom to selected PDF text | ⌘* |
 | Hide or show the toolbar | ⌥⌘T |
 | Full screen | ⌃⌘F |
 
-Choose a layout from **View** or the grid button in the toolbar. In a PDF,
+Immediately left of the page navigator, click **Single**, **Continuous**,
+**Two Up** or **Contact Sheet**. The active layout has a solid, accent-colored
+icon; the other three are outlines. This also follows **View** menu choices
+and keyboard shortcuts. In a PDF,
 Continuous Scroll fits the width, Single Page fits a page, and Two Pages fits
 a spread (1–2, 3–4, …). Left/right move by a spread in Two Pages. Manual
-zoom carries across these layouts. Click the zoom percentage for presets.
+zoom carries across these layouts.
+
+Click the page or file number, or press **⌘L**, to type a destination.
+Press **Return** to go there or **Escape** to cancel. In Two Up the field
+shows the spread, but you can enter either page. With the toolbar hidden,
+**⌘L** opens a dialog instead.
+
+Click the zoom percentage to choose a preset or **Zoom to Fit**. **Fit**
+beside the percentage means the scale follows the window as you resize it.
+The same presets are available under **View → Zoom Levels**.
+
 For an image collection, continuous and paired modes arrange the files; PDFs
 in a file layout are represented by their first page. Open one to read it.
 
@@ -94,12 +179,13 @@ goes back without moving your original selection.
 An image's 100% scale maps one source pixel to one physical display pixel.
 Pinch or Option-scroll in the single-image view to zoom under the pointer.
 Drag to pan. Fit follows window size without enlarging small images. A
-single PDF gets a page sidebar; a collection gets a file sidebar with covers.
+directly opened PDF gets a page sidebar; a multi-file selection gets a file
+sidebar with covers.
 
 ## Current limits
 
-- This milestone is a viewer. It does not write, annotate, or convert files.
-  Locked PDFs require an unlocked copy.
+- Viewing never edits files. Renaming is an explicit, separate action; it
+  changes names, not PDF metadata. Locked PDFs require an unlocked copy.
 - Raster formats depend on macOS ImageIO, including JPEG, PNG, HEIC, TIFF,
   GIF, WebP, and supported camera RAW formats. Only the first raster frame is
   shown. SVG uses the system image renderer, with a 16 MiB source limit.
@@ -112,8 +198,9 @@ single PDF gets a page sidebar; a collection gets a file sidebar with covers.
   for visible rows. Image and thumbnail caches have 48 MiB and 12 MiB cost
   limits. These are eviction targets, not process memory ceilings; active
   frames, decoder scratch space and PDFKit are separate.
-- The viewer is sandboxed for user-selected, read-only access. It has no
-  network entitlement. External web links in PDFs require confirmation.
+- The Mac app is sandboxed with user-selected read/write access for folder
+  renaming, not blanket access to Downloads. It has no network entitlement.
+  External web links in PDFs require confirmation.
 
 ## Checks and measurement
 
@@ -127,15 +214,24 @@ target/Checks --benchmark
 ```
 
 The native checks require a logged-in graphical session. They generate a
-24-megapixel JPEG, an EXIF-rotated photo, additional image fixtures, and a
-1,000-page PDF. The test executable alone uses ScreenCaptureKit to verify
+24-megapixel JPEG, an EXIF-rotated photo, a 1,000-page PDF and synthetic paper
+downloads. A mixed folder exercises topic filtering, cover and list clicks,
+divider resizing, renames and page preservation. The test executable alone
+uses ScreenCaptureKit to verify
 rendered pixels in its **own** windows. `--samples` saves the fixtures and
 window snapshots to a **new** directory.
 
-The optional benchmark briefly opens fresh instances of Hemoglobin and Apple
-Preview with synthetic files. It requests termination only of the new
-instances, not existing sessions. It measures Launch Services request to
-first normal on-screen window, **not** first document paint. It separately
-measures in-process Hemoglobin open time and time through a successful pixel
-check, including capture overhead. OS caches are not flushed. Compare on the
-same machine, keeping those measurements distinct.
+The optional benchmark compares the built Hemoglobin with Apple Preview on
+the same generated 24 MP JPEG and 1,000-page PDF. It reports logical and
+allocated bundle sizes in decimal MB. Each file gets one warm-up per app
+and five measured runs, alternating launch order without flushing OS caches.
+Each run opens a fresh instance and closes only that instance.
+
+Launch time runs from the Launch Services request to the first normal
+on-screen window, **not** first document paint. Two seconds later, the
+benchmark records the main process's physical memory footprint, peak
+footprint and cumulative user plus system CPU time since launch. It also
+reports the actual window dimensions because default view sizes can differ.
+Shared services and helper processes aren't included. The separate
+Hemoglobin-only timings measure in-process open and pixel confirmation;
+the latter includes capture overhead and isn't a comparison with Preview.

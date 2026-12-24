@@ -2,4 +2,13 @@ Package {
     name: "launcher"
     entry: "launcher.main"
     caps: [.Env, .Process, .Stdio, .Fs]
+    deps: [Dep { name: "hemoglobin", allow_ffi: true, caps: [.Env, .Process, .Stdio, .Fs] }]
+    ffi: Ffi {
+        symbols: ["hgb_cli_name", "hgb_rename_pdfs"]
+        macos: Link {
+            c_sources: ["PDFRename.m"]
+            c_flags: ["-std=gnu17", "-fobjc-arc", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"]
+            frameworks: ["Foundation", "AppKit", "PDFKit"]
+        }
+    }
 }

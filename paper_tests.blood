@@ -1,0 +1,25 @@
+namespace hgb
+
+test "paper names keep punctuation, Unicode and full arXiv IDs, but not path components" {
+    assert file_name("  A New Approach:\n  Indoor/Outdoor Imaging   ", "2406.12345v2") ==
+        "A New Approach - Indoor - Outdoor Imaging [arXiv 2406.12345v2].pdf"
+    assert file_name("../Deep\\Learning:\tCafé\u{202e} ...", "") == "Deep - Learning - Café.pdf"
+    assert file_name("On Équations and Δ", "hep-th-9901001") == "On Équations and Δ [arXiv hep-th-9901001].pdf"
+    assert file_name("Useful Heading", "../invalid") == ""
+}
+
+test "paper names refuse metadata placeholders, identifiers and manuscript filenames" {
+    for value in ["", "Untitled", "  MAIN.tex", "2406.12345v2", "arXiv:2406.12345 [cs.CV]",
+                  "https://example.org/paper", "???", "author@lab.edu", "Microsoft Word - draft",
+                  "02ab84c1-65c1-44bc-a32a-30ba2d492ded", "Untitled-1"] {
+        assert file_name(value, "") == ""
+    }
+}
+
+test "long titles shorten on Unicode boundaries without losing the version or extension" {
+    let title = ""
+    for _ in 0..100 { title.push("漢字") }
+    let named = file_name(title, "2401.00001v13")
+    assert named.len() <= 220 && named.len() > 200
+    assert named.ends_with(" [arXiv 2401.00001v13].pdf")
+}
